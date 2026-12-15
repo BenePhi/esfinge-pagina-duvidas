@@ -8,6 +8,13 @@
       "when": 1797340916386,
       "tag": "0000_true_shockwave",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1797347572304,
+      "tag": "0001_chief_saracen",
+      "breakpoints": true
     }
   ]
 }

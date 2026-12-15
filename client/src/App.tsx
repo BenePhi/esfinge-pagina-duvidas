@@ -38,13 +38,22 @@ const FIELDS = {
   publishAnswer: {
     answer: { name: "answer", maxLength: 4000 },
   },
+  submitForumTopic: {
+    title: { name: "title", maxLength: 120 },
+    body: { name: "body", maxLength: 1500 },
+  },
+  submitForumReply: {
+    body: { name: "body", maxLength: 1500 },
+  },
 } as const;
 
 type Question = ApiResponse<typeof api, "listAnswered">["questions"][number];
 type PendingQuestion = ApiResponse<typeof api, "listPending">["questions"][number];
 type Report = ApiResponse<typeof api, "getReport">;
+type ForumTopic = ApiResponse<typeof api, "listForumTopics">["topics"][number];
+type ForumReply = ForumTopic["replies"][number];
 
-type Page = "portal" | "sala" | "mural" | "perguntar" | "skepsis" | "biblioteca" | "professor" | "sugestoes" | "moderacao";
+type Page = "portal" | "sala" | "mural" | "perguntar" | "skepsis" | "biblioteca" | "professor" | "sugestoes" | "forum" | "moderacao";
 
 // Ordem das páginas do aluno: cada área é uma página própria, em tela cheia,
 // e a leitura anda de página em página (índice no topo + avançar/voltar).
@@ -57,6 +66,7 @@ const STUDENT_PAGES: { id: Page; num: number; label: string }[] = [
   { id: "biblioteca", num: 6, label: "Biblioteca da Esfinge" },
   { id: "professor", num: 7, label: "Quem é o Prof. Bene" },
   { id: "sugestoes", num: 8, label: "Fala, viajante · Sugestões" },
+  { id: "forum", num: 9, label: "Fórum dos Viajantes" },
 ];
 
 const TOPIC_SUGGESTIONS = [
@@ -115,7 +125,7 @@ function formatDate(iso: string): string {
    do aparelho do aluno, e o RA continua sem aparecer em nenhuma área
    pública. */
 const SESSION_KEY = "esfinge-visita-v1";
-const PAGE_IDS: Page[] = ["portal", "sala", "mural", "perguntar", "skepsis", "biblioteca", "professor", "sugestoes", "moderacao"];
+const PAGE_IDS: Page[] = ["portal", "sala", "mural", "perguntar", "skepsis", "biblioteca", "professor", "sugestoes", "forum", "moderacao"];
 
 type SavedVisit = {
   studentName: string;
@@ -135,7 +145,7 @@ function loadVisit(): SavedVisit {
     const chosenMaster = typeof parsed.chosenMaster === "string" && parsed.chosenMaster !== "" ? parsed.chosenMaster : null;
     let page: Page = typeof parsed.page === "string" && (PAGE_IDS as string[]).includes(parsed.page) ? (parsed.page as Page) : "portal";
     // Página trancada sem o rito cumprido não é restaurada: volta ao ponto do fluxo que falta.
-    if ((page === "mural" || page === "perguntar" || page === "skepsis" || page === "biblioteca" || page === "professor" || page === "sugestoes") && !(identified && chosenMaster)) {
+    if ((page === "mural" || page === "perguntar" || page === "skepsis" || page === "biblioteca" || page === "professor" || page === "sugestoes" || page === "forum") && !(identified && chosenMaster)) {
       page = identified ? "sala" : "portal";
     }
     // A Moderação nunca é restaurada da sessão: ela só abre por um ato
@@ -228,7 +238,7 @@ export function App() {
       // acontece. O botão nem é renderizado para essas pessoas.
       return;
     }
-    if ((next === "mural" || next === "perguntar" || next === "skepsis" || next === "biblioteca" || next === "professor" || next === "sugestoes") && !unlocked) {
+    if ((next === "mural" || next === "perguntar" || next === "skepsis" || next === "biblioteca" || next === "professor" || next === "sugestoes" || next === "forum") && !unlocked) {
       setLockedHint(true);
       setPage(identified ? "sala" : "portal");
       scrollTop();
@@ -380,6 +390,12 @@ export function App() {
         {page === "sugestoes" && unlocked && (
           <>
             <SugestoesSection initialName={studentName} initialRa={studentRa} />
+            <PageTurner page={page} unlocked={unlocked} masterAccent={masterTheme?.accent} onNavigate={goToPage} />
+          </>
+        )}
+        {page === "forum" && unlocked && (
+          <>
+            <ForumSection studentName={studentName} studentRa={studentRa} />
             <PageTurner page={page} unlocked={unlocked} masterAccent={masterTheme?.accent} onNavigate={goToPage} />
           </>
         )}
@@ -1554,7 +1570,79 @@ function SkepsisSection() {
           — ela entra na fila da turma e a resposta vale para todos.
         </p>
       </div>
+
+      <JourneyRanking />
     </section>
+  );
+}
+
+/* Bloco "Ranking da jornada": os viajantes que já estão na arena, vindos
+   do endpoint público somente-leitura da arena (apelido, cartas vencidas
+   e pontos — SÓ apelidos de jogador, nunca nomes reais). A arena dorme
+   no plano gratuito: a primeira busca pode demorar, então o bloco mostra
+   um aviso discreto enquanto acorda; se a busca falhar, o bloco some em
+   silêncio — a página do jogo não depende dele para funcionar. */
+const ARENA_LEADERBOARD_URL = "https://arena-filosofia-32-cartas.onrender.com/api/public/leaderboard";
+
+type ArenaLeaderboardEntry = { username: string; points: number; cardsWon: number };
+
+function JourneyRanking() {
+  const leaderboard = useQuery({
+    queryKey: ["arena-leaderboard"],
+    retry: false,
+    staleTime: 5 * 60_000,
+    queryFn: async (): Promise<ArenaLeaderboardEntry[]> => {
+      const ctrl = new AbortController();
+      const timer = window.setTimeout(() => ctrl.abort(), 90_000);
+      try {
+        const res = await fetch(ARENA_LEADERBOARD_URL, { signal: ctrl.signal });
+        if (!res.ok) throw new Error(`arena respondeu ${res.status}`);
+        const data = (await res.json()) as { leaderboard?: ArenaLeaderboardEntry[] };
+        return Array.isArray(data.leaderboard) ? data.leaderboard : [];
+      } finally {
+        window.clearTimeout(timer);
+      }
+    },
+  });
+
+  if (leaderboard.isPending) {
+    return (
+      <div className="mt-5 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5 shadow-sm">
+        <h3 className="font-[family-name:var(--font-display)] text-xl font-semibold">🏆 Ranking da jornada</h3>
+        <p className="mt-2 text-sm leading-relaxed text-[var(--dim)]">
+          Acordando a arena e chamando os viajantes… ela pode demorar um pouco na primeira visita.
+        </p>
+      </div>
+    );
+  }
+  if (leaderboard.isError || !leaderboard.data || leaderboard.data.length === 0) {
+    return null;
+  }
+  const medals = ["🥇", "🥈", "🥉"];
+  return (
+    <div className="mt-5 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5 shadow-sm">
+      <h3 className="font-[family-name:var(--font-display)] text-xl font-semibold">🏆 Ranking da jornada</h3>
+      <p className="mt-1.5 text-sm leading-relaxed text-[var(--dim)]">
+        Quem já atravessou mais cartas na arena — pelos apelidos de jogador, como manda o jogo. Que seja o teu
+        nome aí em cima em breve, viajante.
+      </p>
+      <ol className="mt-3 flex flex-col gap-2">
+        {leaderboard.data.map((entry, index) => (
+          <li
+            key={`${entry.username}-${index}`}
+            className="flex items-center gap-3 rounded-xl bg-[var(--surface-alt)] px-4 py-2.5"
+          >
+            <span aria-hidden="true" className="w-7 shrink-0 text-center text-base font-bold">
+              {medals[index] ?? `${index + 1}.`}
+            </span>
+            <span className="min-w-0 flex-1 truncate font-semibold">{entry.username}</span>
+            <span className="shrink-0 text-sm text-[var(--dim)]">
+              {entry.cardsWon} {entry.cardsWon === 1 ? "carta" : "cartas"} · {entry.points} pts
+            </span>
+          </li>
+        ))}
+      </ol>
+    </div>
   );
 }
 
@@ -2476,6 +2564,553 @@ function SuggestionCard({ suggestion }: { suggestion: Suggestion }) {
 
 /* ---------------- Moderação (professor) ---------------- */
 
+/* ---------------- Fórum dos Viajantes (Página 9) ----------------
+   A sala onde os alunos discutem ENTRE SI: eles abrem os tópicos e
+   respondem uns aos outros. A Esfinge não responde aqui — ela lança as
+   perguntas-semente (🌱) e, de vez em quando, provoca com novas perguntas
+   (a mediação maiêutica). Tudo o que um aluno escreve espera na fila da
+   moderação antes de aparecer, como no Mural. A participação vale
+   pontos (tópico aprovado 10 · resposta aprovada 5 · Intervenção de
+   Ouro +10) e alimenta o Ranking dos Viajantes e a nota da atividade
+   (pontos ÷ 3, teto 10, por ciclo). O fórum começa VAZIO por desenho:
+   as sementes caem no ritmo das aulas. */
+
+function ForumSection({ studentName, studentRa }: { studentName: string; studentRa: string }) {
+  const topics = useQuery({ queryKey: ["forum-topics"], queryFn: () => api.listForumTopics({ limit: 50 }) });
+  const ranking = useQuery({ queryKey: ["forum-ranking"], queryFn: () => api.getForumRanking({}) });
+
+  return (
+    <section aria-label="Fórum dos Viajantes" className="mt-4">
+      {/* Cabeçalho: a Esfinge DESAFIANDO, como no Portal — e o lema do
+          fórum, na voz dela. */}
+      <div className="portal-in relative overflow-hidden rounded-[28px] bg-[#150826] text-white shadow-2xl ring-2 ring-[#e8c766]/70">
+        <div className="relative z-10 px-4 pt-4 text-center">
+          <p className="text-[11px] font-black uppercase tracking-[0.18em] text-[#f0abfc] sm:text-xs sm:tracking-[0.3em]">
+            Página 9 · A sala de discussão da turma
+          </p>
+        </div>
+        <div className="relative z-10 mx-auto mt-2.5 w-full max-w-md px-5 sm:max-w-xl">
+          <div aria-hidden="true" className="sphinx-dust absolute inset-x-10 bottom-1 h-8 rounded-[100%] bg-[#e8c766]/50 blur-xl" />
+          <img
+            src={esfinge}
+            alt="A Esfinge, guardiã da página, emergindo de uma mancha de Rorschach colorida e simétrica, sob um grande símbolo Ψ dourado e brilhante"
+            className="sphinx-rise relative h-24 w-full rounded-[24px] object-cover object-[50%_30%] shadow-2xl ring-4 ring-[#e8c766]/80 sm:h-40"
+          />
+        </div>
+        <div className="relative z-10 px-6 pb-6 pt-4 text-center sm:px-12">
+          <h2 className="font-[family-name:var(--font-display)] text-3xl font-bold leading-tight">
+            Fórum dos Viajantes
+          </h2>
+          <p className="mt-2 font-[family-name:var(--font-display)] text-lg italic leading-snug text-[#e8c766]">
+            “A cada resposta, brotam novas perguntas.”
+          </p>
+          <p className="mx-auto mt-3 max-w-xl leading-relaxed text-white/85">
+            Aqui quem discute são os viajantes: tu abres um tema, os colegas respondem, e a conversa cresce. Eu,
+            a Esfinge, <strong>não respondo neste jardim</strong> — eu planto as sementes 🌱 e, quando a conversa
+            amadurece, provoco com novas perguntas. Decifra-me — discutindo.
+          </p>
+        </div>
+      </div>
+
+      {/* Como vale a participação */}
+      <div className="mt-5 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5 shadow-sm">
+        <h3 className="font-[family-name:var(--font-display)] text-xl font-semibold">🌿 Como funciona a participação</h3>
+        <ul className="mt-2.5 flex flex-col gap-1.5 leading-relaxed">
+          <li>✦ <strong>Tópico aprovado: 10 pontos</strong> · <strong>resposta aprovada: 5 pontos</strong> · <strong>Intervenção de Ouro ✦: +10</strong> — quando o Prof. Bene destaca uma resposta que fez a turma pensar.</li>
+          <li>✦ Nada entra sozinho: tópicos e respostas esperam na <strong>moderação</strong> e só aparecem quando liberados.</li>
+          <li>✦ A participação vira a <strong>nota da atividade</strong> no Classroom: pontos ÷ 3, com teto 10, em cada ciclo (até a NP1; e da NP1 até a NP2).</li>
+          <li>✦ Resposta vazia ou repetida não é aprovada — quem pensa melhor sobe mais rápido que quem só posta muito.</li>
+        </ul>
+      </div>
+
+      {/* Ranking dos Viajantes */}
+      {ranking.data && ranking.data.ranking.length > 0 && (
+        <div className="mt-5 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5 shadow-sm">
+          <h3 className="font-[family-name:var(--font-display)] text-xl font-semibold">🏆 Ranking dos Viajantes</h3>
+          <ol className="mt-3 flex flex-col gap-2">
+            {ranking.data.ranking.slice(0, 10).map((entry, index) => (
+              <li key={`${entry.name}-${index}`} className="flex items-center gap-3 rounded-xl bg-[var(--surface-alt)] px-4 py-2.5">
+                <span aria-hidden="true" className="w-7 shrink-0 text-center text-base font-bold">
+                  {["🥇", "🥈", "🥉"][index] ?? `${index + 1}.`}
+                </span>
+                <span className="min-w-0 flex-1 truncate font-semibold">{entry.name}</span>
+                <span className="shrink-0 text-sm text-[var(--dim)]">
+                  {entry.topics} {entry.topics === 1 ? "tópico" : "tópicos"} · {entry.replies}{" "}
+                  {entry.replies === 1 ? "resposta" : "respostas"}
+                  {entry.golds > 0 ? ` · ${entry.golds} ✦` : ""} · <strong className="text-[var(--gold)]">{entry.points} pts</strong>
+                </span>
+              </li>
+            ))}
+          </ol>
+        </div>
+      )}
+
+      {/* Abrir um tópico novo */}
+      <ForumNewTopicForm studentName={studentName} studentRa={studentRa} />
+
+      {/* Os tópicos */}
+      {topics.isPending && <p className="mt-6 text-[var(--dim)]">Regando o jardim…</p>}
+      {topics.error && (
+        <p className="mt-6 rounded-xl bg-[var(--surface)] px-4 py-3 text-sm leading-relaxed text-[var(--dim)]">
+          Não consegui abrir o fórum agora. Tenta de novo em instantes.
+        </p>
+      )}
+      {topics.data && topics.data.topics.length === 0 && (
+        <div className="mt-6 rounded-2xl border border-dashed border-[var(--border)] bg-[var(--surface)] p-6 text-center">
+          <p className="font-[family-name:var(--font-display)] text-lg font-semibold">O jardim ainda está vazio 🌱</p>
+          <p className="mx-auto mt-2 max-w-md text-[var(--dim)]">
+            Nenhuma semente caiu por aqui — ainda. O fórum cresce no ritmo das aulas: a primeira pergunta-semente
+            da Esfinge chega com os primeiros temas, e os viajantes também podem abrir os próprios tópicos.
+          </p>
+        </div>
+      )}
+      <div className="mt-5 flex flex-col gap-4">
+        {topics.data?.topics.map((topic) => (
+          <ForumTopicCard key={topic.id} topic={topic} studentName={studentName} studentRa={studentRa} />
+        ))}
+      </div>
+    </section>
+  );
+}
+
+function ForumNewTopicForm({ studentName, studentRa }: { studentName: string; studentRa: string }) {
+  const queryClient = useQueryClient();
+  const [title, setTitle] = useState("");
+  const [body, setBody] = useState("");
+  const [error, setError] = useState("");
+  const [sent, setSent] = useState(false);
+
+  const submit = useMutation({
+    mutationFn: async () =>
+      await api.submitForumTopic({ studentName, studentRa, title: title.trim(), body: body.trim() }),
+    onSuccess: () => {
+      setSent(true);
+      setTitle("");
+      setBody("");
+      queryClient.invalidateQueries({ queryKey: ["forum-topics"] });
+    },
+    onError: (err) => setError(`Não consegui enviar. ${err instanceof Error ? err.message : ""}`),
+  });
+
+  function handleSubmit(event: FormEvent) {
+    event.preventDefault();
+    setError("");
+    setSent(false);
+    if (title.trim().length < 3) return setError("Dá um título ao teu tópico — é ele que chama os colegas para a conversa.");
+    if (body.trim().length < 3) return setError("Escreve a abertura do tópico: a tua ideia, a tua dúvida, a tua provocação.");
+    submit.mutate();
+  }
+
+  return (
+    <form onSubmit={handleSubmit} className="mt-5 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5 shadow-sm">
+      <h3 className="font-[family-name:var(--font-display)] text-xl font-semibold">🌱 Abrir um tópico</h3>
+      <p className="mt-1 text-sm leading-relaxed text-[var(--dim)]">
+        Participando como <strong className="text-[var(--text)]">{studentName}</strong>. O teu tópico entra na fila
+        da moderação e aparece no jardim quando o Prof. Bene liberar — aprovado, vale 10 pontos.
+      </p>
+      <label htmlFor="forum-titulo" className="mt-4 block text-sm font-medium">
+        Título do tópico
+      </label>
+      <input
+        {...FIELDS.submitForumTopic.title}
+        id="forum-titulo"
+        value={title}
+        onChange={(event) => setTitle(event.target.value)}
+        placeholder="Ex.: Se o inconsciente fala nos sonhos, quem está escutando?"
+        className="mt-1 w-full rounded-xl border border-[var(--border)] bg-[var(--bg)] px-3 py-2.5"
+      />
+      <label htmlFor="forum-abertura" className="mt-3 block text-sm font-medium">
+        Abertura — a tua ideia para começar a conversa
+      </label>
+      <textarea
+        {...FIELDS.submitForumTopic.body}
+        id="forum-abertura"
+        value={body}
+        onChange={(event) => setBody(event.target.value)}
+        rows={4}
+        placeholder="Conta a tua ideia, a tua dúvida ou a tua provocação — com as tuas palavras."
+        className="mt-1 w-full rounded-xl border border-[var(--border)] bg-[var(--bg)] px-3 py-2.5"
+      />
+      {error && (
+        <p role="alert" className="mt-2 text-sm font-medium text-red-700 dark:text-red-300">
+          {error}
+        </p>
+      )}
+      {sent && (
+        <p role="status" className="mt-2 rounded-xl bg-[var(--gold-bg)] px-4 py-3 text-sm font-medium text-[var(--gold)]">
+          🌱 Semente recebida! O teu tópico está na fila da moderação — quando for liberado, ele aparece aqui no jardim.
+        </p>
+      )}
+      <button
+        type="submit"
+        disabled={submit.isPending}
+        className="mt-3 rounded-full bg-[var(--accent)] px-5 py-2.5 font-medium text-[var(--on-accent)] disabled:opacity-60"
+      >
+        {submit.isPending ? "Plantando…" : "Plantar o tópico"}
+      </button>
+    </form>
+  );
+}
+
+function ForumTopicCard({
+  topic,
+  studentName,
+  studentRa,
+}: {
+  topic: ForumTopic;
+  studentName: string;
+  studentRa: string;
+}) {
+  const isSeed = topic.kind === "seed";
+  return (
+    <article className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5 shadow-sm">
+      <div className="flex flex-wrap items-center gap-2 text-xs text-[var(--dim)]">
+        {isSeed ? (
+          <>
+            <img
+              src={esfinge}
+              alt=""
+              aria-hidden="true"
+              className="h-8 w-8 rounded-full object-cover object-[50%_30%] ring-2 ring-[#e8c766]/80"
+            />
+            <span className="rounded-full bg-[var(--gold-bg)] px-2.5 py-0.5 font-semibold text-[var(--gold)]">
+              🌱 Pergunta-semente da Esfinge
+            </span>
+          </>
+        ) : (
+          <span className="font-medium text-[var(--text)]">{topic.studentName}</span>
+        )}
+        <span className="ml-auto">{formatDate(topic.approvedAt ?? topic.createdAt)}</span>
+      </div>
+      <h3 className="mt-2.5 font-[family-name:var(--font-display)] text-lg font-semibold leading-snug">
+        {topic.title}
+      </h3>
+      {topic.body && <p className="mt-1.5 whitespace-pre-wrap leading-relaxed">{topic.body}</p>}
+
+      {topic.replies.length > 0 && (
+        <div className="mt-4 flex flex-col gap-3 border-t border-[var(--border)] pt-4">
+          {topic.replies.map((reply) => (
+            <ForumReplyItem key={reply.id} reply={reply} />
+          ))}
+        </div>
+      )}
+
+      <ForumReplyForm topicId={topic.id} studentName={studentName} studentRa={studentRa} />
+    </article>
+  );
+}
+
+function ForumReplyItem({ reply }: { reply: ForumReply }) {
+  if (reply.kind === "sphinx") {
+    // A provocação da Esfinge: ela não responde — ela pergunta. Estilo
+    // próprio, dourado, com a guardiã presente ao lado da fala.
+    return (
+      <div className="flex gap-3 rounded-xl bg-[var(--gold-bg)] px-4 py-3">
+        <img
+          src={esfinge}
+          alt=""
+          aria-hidden="true"
+          className="h-9 w-9 shrink-0 rounded-full object-cover object-[50%_30%] ring-2 ring-[#e8c766]/80"
+        />
+        <div>
+          <p className="text-xs font-bold uppercase tracking-wide text-[var(--gold)]">A Esfinge provoca</p>
+          <p className="mt-0.5 whitespace-pre-wrap leading-relaxed">{reply.body}</p>
+        </div>
+      </div>
+    );
+  }
+  return (
+    <div
+      className={`rounded-xl px-4 py-3 ${reply.isGold ? "bg-[var(--gold-bg)] ring-1 ring-[#e8c766]/70" : "bg-[var(--surface-alt)]"}`}
+    >
+      <div className="flex flex-wrap items-center gap-2 text-xs text-[var(--dim)]">
+        <span className="font-medium text-[var(--text)]">{reply.studentName}</span>
+        {reply.isGold && (
+          <span className="rounded-full bg-[#e8c766] px-2.5 py-0.5 font-bold text-[#2a1a05]">
+            ✦ Intervenção de Ouro
+          </span>
+        )}
+        <span className="ml-auto">{formatDate(reply.approvedAt ?? reply.createdAt)}</span>
+      </div>
+      <p className="mt-1.5 whitespace-pre-wrap leading-relaxed">{reply.body}</p>
+    </div>
+  );
+}
+
+function ForumReplyForm({
+  topicId,
+  studentName,
+  studentRa,
+}: {
+  topicId: number;
+  studentName: string;
+  studentRa: string;
+}) {
+  const queryClient = useQueryClient();
+  const [open, setOpen] = useState(false);
+  const [body, setBody] = useState("");
+  const [error, setError] = useState("");
+  const [sent, setSent] = useState(false);
+
+  const submit = useMutation({
+    mutationFn: async () => await api.submitForumReply({ topicId, studentName, studentRa, body: body.trim() }),
+    onSuccess: () => {
+      setSent(true);
+      setBody("");
+      queryClient.invalidateQueries({ queryKey: ["forum-topics"] });
+    },
+    onError: (err) => setError(`Não consegui enviar. ${err instanceof Error ? err.message : ""}`),
+  });
+
+  if (!open) {
+    return (
+      <div className="mt-4">
+        <button
+          type="button"
+          onClick={() => setOpen(true)}
+          className="rounded-full bg-[var(--surface-alt)] px-4 py-2 text-sm font-medium text-[var(--accent)]"
+        >
+          💬 Responder neste tópico
+        </button>
+        {sent && (
+          <p role="status" className="mt-2 text-sm font-medium text-[var(--gold)]">
+            🌱 Resposta recebida! Ela está na fila da moderação — liberada, aparece aqui e vale 5 pontos.
+          </p>
+        )}
+      </div>
+    );
+  }
+
+  return (
+    <form
+      onSubmit={(event) => {
+        event.preventDefault();
+        setError("");
+        if (body.trim().length < 3) return setError("Escreve a tua resposta — dialogando com quem veio antes de ti.");
+        submit.mutate();
+      }}
+      className="mt-4 border-t border-[var(--border)] pt-4"
+    >
+      <label htmlFor={`forum-resposta-${topicId}`} className="block text-sm font-medium">
+        A tua resposta, {studentName.split(" ")[0]} — ela espera na moderação antes de aparecer
+      </label>
+      <textarea
+        {...FIELDS.submitForumReply.body}
+        id={`forum-resposta-${topicId}`}
+        value={body}
+        onChange={(event) => setBody(event.target.value)}
+        rows={3}
+        placeholder="Concordas? Discordas? Que pergunta a resposta do colega te fez nascer?"
+        className="mt-1 w-full rounded-xl border border-[var(--border)] bg-[var(--bg)] px-3 py-2.5"
+      />
+      {error && (
+        <p role="alert" className="mt-2 text-sm font-medium text-red-700 dark:text-red-300">
+          {error}
+        </p>
+      )}
+      <div className="mt-2 flex flex-wrap gap-2">
+        <button
+          type="submit"
+          disabled={submit.isPending}
+          className="rounded-full bg-[var(--accent)] px-5 py-2.5 text-sm font-medium text-[var(--on-accent)] disabled:opacity-60"
+        >
+          {submit.isPending ? "Enviando…" : "Enviar para a moderação"}
+        </button>
+        <button
+          type="button"
+          onClick={() => setOpen(false)}
+          className="rounded-full bg-[var(--surface-alt)] px-4 py-2.5 text-sm font-medium"
+        >
+          Fechar
+        </button>
+      </div>
+    </form>
+  );
+}
+
+/* A fila do Fórum na Moderação: tópicos e respostas pendentes (com o RA,
+   só aqui), aprovar/descartar, o selo de ouro nas respostas — e a gestão
+   do ouro nas respostas já publicadas, para destacar (ou desdestacar)
+   uma Intervenção de Ouro a qualquer tempo. Fecha com o relatório do
+   fórum: pontos e a nota do ciclo de cada aluno, prontos para o
+   Classroom. */
+function ForumModeracao() {
+  const queryClient = useQueryClient();
+  const pending = useQuery({ queryKey: ["forum-pending"], queryFn: () => api.listForumPending({ limit: 100 }) });
+  const published = useQuery({ queryKey: ["forum-topics"], queryFn: () => api.listForumTopics({ limit: 50 }) });
+  const report = useQuery({ queryKey: ["forum-report"], queryFn: () => api.getForumReport({}) });
+  const [error, setError] = useState("");
+
+  const invalidate = () => {
+    queryClient.invalidateQueries({ queryKey: ["forum-pending"] });
+    queryClient.invalidateQueries({ queryKey: ["forum-topics"] });
+    queryClient.invalidateQueries({ queryKey: ["forum-ranking"] });
+    queryClient.invalidateQueries({ queryKey: ["forum-report"] });
+  };
+  const act = useMutation({
+    mutationFn: async (fn: () => Promise<unknown>) => await fn(),
+    onSuccess: invalidate,
+    onError: (err) => setError(`Não consegui concluir. ${err instanceof Error ? err.message : ""}`),
+  });
+  const run = (fn: () => Promise<unknown>) => {
+    setError("");
+    act.mutate(fn);
+  };
+
+  const pendingTopics = pending.data?.topics ?? [];
+  const pendingReplies = pending.data?.replies ?? [];
+  const publishedReplies = (published.data?.topics ?? []).flatMap((t) =>
+    t.replies.filter((r) => r.kind === "student").map((r) => ({ reply: r, topicTitle: t.title })),
+  );
+
+  return (
+    <div className="mt-8">
+      <h2 className="font-[family-name:var(--font-display)] text-xl font-semibold">Fórum dos Viajantes — fila e ouros</h2>
+      <p className="mt-1 text-sm text-[var(--dim)]">
+        Nada entra no jardim sem passar por aqui. Aprove ou descarte tópicos e respostas; marque a{" "}
+        <strong>Intervenção de Ouro ✦</strong> nas respostas que fizerem a turma pensar (+10 pontos para o autor).
+        As sementes 🌱 e as provocações da Esfinge você publica pelos bastidores, com a Iris.
+      </p>
+      {error && (
+        <p role="alert" className="mt-2 text-sm font-medium text-red-700 dark:text-red-300">
+          {error}
+        </p>
+      )}
+      {pending.isPending && <p className="mt-4 text-[var(--dim)]">Carregando a fila do fórum…</p>}
+      {pending.data && pendingTopics.length === 0 && pendingReplies.length === 0 && (
+        <div className="mt-4 rounded-2xl border border-dashed border-[var(--border)] bg-[var(--surface)] p-6 text-center">
+          <p className="font-[family-name:var(--font-display)] text-lg font-semibold">Fila do fórum vazia 🌱</p>
+          <p className="mt-1 text-[var(--dim)]">Quando um viajante plantar um tópico ou uma resposta, aparece aqui.</p>
+        </div>
+      )}
+      <div className="mt-4 flex flex-col gap-4">
+        {pendingTopics.map((t) => (
+          <article key={`ft-${t.id}`} className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5 shadow-sm">
+            <div className="flex flex-wrap items-center gap-2 text-xs text-[var(--dim)]">
+              <span className="rounded-full bg-[var(--accent)] px-2.5 py-0.5 font-bold text-[var(--on-accent)]">TÓPICO</span>
+              <span className="font-medium text-[var(--text)]">{t.studentName}</span>
+              {t.studentRa && (
+                <span className="rounded-full bg-[var(--gold-bg)] px-2.5 py-0.5 font-semibold text-[var(--gold)]">
+                  RA {t.studentRa} · conferir
+                </span>
+              )}
+              <span className="ml-auto">chegou em {formatDate(t.createdAt)}</span>
+            </div>
+            <h3 className="mt-2 font-[family-name:var(--font-display)] text-lg font-semibold leading-snug">{t.title}</h3>
+            <p className="mt-1 whitespace-pre-wrap leading-relaxed">{t.body}</p>
+            <div className="mt-3 flex flex-wrap gap-2">
+              <button
+                type="button"
+                disabled={act.isPending}
+                onClick={() => run(() => api.approveForumTopic({ id: t.id }))}
+                className="rounded-full bg-[var(--accent)] px-5 py-2.5 text-sm font-medium text-[var(--on-accent)] disabled:opacity-60"
+              >
+                Aprovar tópico (10 pts)
+              </button>
+              <button
+                type="button"
+                disabled={act.isPending}
+                onClick={() => run(() => api.dismissForumTopic({ id: t.id }))}
+                className="rounded-full bg-[var(--surface-alt)] px-4 py-2.5 text-sm font-medium text-[var(--dim)] disabled:opacity-60"
+              >
+                Descartar
+              </button>
+            </div>
+          </article>
+        ))}
+        {pendingReplies.map((r) => (
+          <article key={`fr-${r.id}`} className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5 shadow-sm">
+            <div className="flex flex-wrap items-center gap-2 text-xs text-[var(--dim)]">
+              <span className="rounded-full bg-[var(--surface-alt)] px-2.5 py-0.5 font-bold text-[var(--accent)]">RESPOSTA</span>
+              <span className="font-medium text-[var(--text)]">{r.studentName}</span>
+              {r.studentRa && (
+                <span className="rounded-full bg-[var(--gold-bg)] px-2.5 py-0.5 font-semibold text-[var(--gold)]">
+                  RA {r.studentRa} · conferir
+                </span>
+              )}
+              <span className="ml-auto">chegou em {formatDate(r.createdAt)}</span>
+            </div>
+            <p className="mt-2 text-sm text-[var(--dim)]">
+              no tópico <strong className="text-[var(--text)]">“{r.topicTitle}”</strong>
+            </p>
+            <p className="mt-1.5 whitespace-pre-wrap leading-relaxed">{r.body}</p>
+            <div className="mt-3 flex flex-wrap gap-2">
+              <button
+                type="button"
+                disabled={act.isPending}
+                onClick={() => run(() => api.approveForumReply({ id: r.id }))}
+                className="rounded-full bg-[var(--accent)] px-5 py-2.5 text-sm font-medium text-[var(--on-accent)] disabled:opacity-60"
+              >
+                Aprovar resposta (5 pts)
+              </button>
+              <button
+                type="button"
+                disabled={act.isPending}
+                onClick={() => run(() => api.setReplyGold({ id: r.id, gold: !r.isGold }))}
+                className="rounded-full bg-[var(--gold-bg)] px-4 py-2.5 text-sm font-semibold text-[var(--gold)] disabled:opacity-60"
+              >
+                {r.isGold ? "✦ Ouro marcado (+10)" : "Marcar ouro (+10)"}
+              </button>
+              <button
+                type="button"
+                disabled={act.isPending}
+                onClick={() => run(() => api.dismissForumReply({ id: r.id }))}
+                className="rounded-full bg-[var(--surface-alt)] px-4 py-2.5 text-sm font-medium text-[var(--dim)] disabled:opacity-60"
+              >
+                Descartar
+              </button>
+            </div>
+          </article>
+        ))}
+      </div>
+
+      {publishedReplies.length > 0 && (
+        <div className="mt-6 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5 shadow-sm">
+          <h3 className="font-[family-name:var(--font-display)] text-lg font-semibold">Intervenções de Ouro — respostas publicadas</h3>
+          <div className="mt-3 flex flex-col gap-2">
+            {publishedReplies.map(({ reply, topicTitle }) => (
+              <div key={`gold-${reply.id}`} className="flex flex-wrap items-center gap-2 rounded-xl bg-[var(--surface-alt)] px-4 py-2.5">
+                <span className="min-w-0 flex-1 truncate text-sm">
+                  <strong>{reply.studentName}</strong> em “{topicTitle}”
+                </span>
+                <button
+                  type="button"
+                  disabled={act.isPending}
+                  onClick={() => run(() => api.setReplyGold({ id: reply.id, gold: !reply.isGold }))}
+                  className={`rounded-full px-4 py-1.5 text-sm font-semibold disabled:opacity-60 ${
+                    reply.isGold ? "bg-[#e8c766] text-[#2a1a05]" : "bg-[var(--surface)] text-[var(--gold)]"
+                  }`}
+                >
+                  {reply.isGold ? "✦ Ouro — tocar para retirar" : "Marcar como ouro"}
+                </button>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {report.data && report.data.students.length > 0 && (
+        <div className="mt-6 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5 shadow-sm">
+          <h3 className="font-[family-name:var(--font-display)] text-lg font-semibold">Relatório do fórum — pontos e nota do ciclo</h3>
+          <ul className="mt-2 flex flex-col gap-1 text-sm text-[var(--dim)]">
+            {report.data.students.map((s) => (
+              <li key={`${s.name}-${s.ra}`}>
+                <strong className="text-[var(--text)]">{s.name}</strong>
+                {s.ra ? ` (RA ${s.ra})` : ""} — {s.topics} {s.topics === 1 ? "tópico" : "tópicos"}, {s.replies}{" "}
+                {s.replies === 1 ? "resposta" : "respostas"}, {s.golds} ✦ · <strong className="text-[var(--text)]">{s.points} pts</strong>{" "}
+                · nota {s.nota.toLocaleString("pt-BR", { minimumFractionDigits: 1 })}
+              </li>
+            ))}
+          </ul>
+          <p className="mt-2 text-xs text-[var(--dim)]">
+            Nota do ciclo = pontos ÷ 3, teto 10 — o relatório por ciclo (até a NP1; até a NP2) a Iris gera pelos bastidores.
+          </p>
+        </div>
+      )}
+    </div>
+  );
+}
+
 function Moderacao() {
   const pending = useQuery({ queryKey: ["pending"], queryFn: () => api.listPending({ limit: 100 }) });
   const report = useQuery({ queryKey: ["report"], queryFn: () => api.getReport({}) });
@@ -2487,6 +3122,8 @@ function Moderacao() {
       <MaterialsManager />
 
       <SugestoesPrivadas />
+
+      <ForumModeracao />
 
       <h2 className="mt-6 font-[family-name:var(--font-display)] text-xl font-semibold">Fila de moderação</h2>
       <p className="mt-1 text-sm text-[var(--dim)]">

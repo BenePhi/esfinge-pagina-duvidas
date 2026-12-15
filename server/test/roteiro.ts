@@ -57,7 +57,7 @@ const { runMigrations } = await import("../src/migrate.js");
 const { createApp } = await import("../src/server.js");
 
 await runMigrations();
-console.log("✓ migrações aplicadas na bancada (questions, materials, suggestions)");
+console.log("✓ migrações aplicadas na bancada (questions, materials, suggestions, forum_topics, forum_replies)");
 
 const server = createApp().listen(0);
 const port = (server.address() as { port: number }).port;
@@ -105,6 +105,9 @@ function ok(name: string) {
     "Biblioteca da Esfinge",
     "Quem é o Prof. Bene",
     "Fala, viajante",
+    "Fórum dos Viajantes",
+    "A cada resposta, brotam novas perguntas",
+    "Ranking da jornada",
     "Os sonhos são a estrada real para o inconsciente",
     "Missão do teu guardião",
     "Continuar",
@@ -112,7 +115,7 @@ function ok(name: string) {
     assert.ok(js.includes(marker), `bundle contém: ${marker}`);
   }
   assert.ok(!js.includes("toque em qualquer lugar para continuar"), "encontro sem dispensa por toque no fundo");
-  ok("(a) página servida com as 8 páginas do aluno, falas/missões dos mestres e o encontro que só sai no Continuar");
+  ok("(a) página servida com as 9 páginas do aluno, falas/missões dos mestres e o encontro que só sai no Continuar");
 }
 
 // -------------------------------------- (b) pergunta cai pendente, some do mural
@@ -273,6 +276,131 @@ assert.ok(questionId > 0);
   const sem = await call("getReport", {});
   assert.equal(sem.status, 403, "sem a chave, o canal da Iris também recusa");
   ok("(e) ADMIN_API_KEY opera a moderação pelo canal da Iris; sem ela, recusa");
+}
+
+// ------------------------------------- (f1) Fórum dos Viajantes: nasce vazio
+{
+  const topics = await call("listForumTopics", {});
+  assert.deepEqual(topics.data, { topics: [] }, "fórum começa vazio, como desenhado");
+  const ranking = await call("getForumRanking", {});
+  assert.deepEqual(ranking.data, { ranking: [] });
+  const report = await call("getForumReport", {}, { adminKey: "chave-admin-de-teste" });
+  assert.equal(report.status, 200);
+  assert.equal(report.data.students.length, 0);
+  assert.equal(report.data.pendingTopics, 0);
+  const semCred = await call("listForumPending", {});
+  assert.equal(semCred.status, 403, "fila do fórum sem credencial recusa");
+  const semCred2 = await call("getForumReport", {});
+  assert.equal(semCred2.status, 403, "relatório do fórum sem credencial recusa");
+  ok("(f1) Fórum nasce vazio; ranking vazio; ações de moderação do fórum recusam sem credencial");
+}
+
+// --------------------------- (f2) Fórum: tópico → moderação → pontos e ranking
+let forumTopicId = 0;
+let forumReplyId = 0;
+{
+  const sub = await call("submitForumTopic", {
+    studentName: "Viajante Teste Um",
+    studentRa: "RA-FORUM-1",
+    classCode: "psi-2027",
+    title: "O inconsciente pode ser conhecido?",
+    body: "Se o inconsciente é o que não sabemos de nós, como a psicanálise diz conhecê-lo?",
+  });
+  assert.equal(sub.status, 200);
+  forumTopicId = sub.data.id;
+
+  const hidden = await call("listForumTopics", {});
+  assert.equal(hidden.data.topics.length, 0, "tópico pendente não aparece no fórum");
+
+  const queue = await call("listForumPending", {}, { adminKey: "chave-admin-de-teste" });
+  assert.equal(queue.data.topics.length, 1);
+  assert.equal(queue.data.topics[0].studentRa, "RA-FORUM-1", "RA só na fila do professor");
+  assert.equal(queue.data.topics[0].classCode, "PSI-2027", "código da turma normalizado");
+
+  const earlyReply = await call("submitForumReply", {
+    topicId: forumTopicId,
+    studentName: "Viajante Teste Dois",
+    studentRa: "RA-FORUM-2",
+    body: "Resposta cedo demais.",
+  });
+  assert.equal(earlyReply.status, 400, "não se responde a tópico ainda não publicado");
+
+  const approve = await call("approveForumTopic", { id: forumTopicId }, { adminKey: "chave-admin-de-teste" });
+  assert.equal(approve.status, 200);
+
+  const rep = await call("submitForumReply", {
+    topicId: forumTopicId,
+    studentName: "Viajante Teste Dois",
+    studentRa: "RA-FORUM-2",
+    body: "Pelos sonhos e pelos atos falhos — é o que Freud chamaria de formações do inconsciente.",
+  });
+  assert.equal(rep.status, 200);
+  forumReplyId = rep.data.id;
+
+  const stillHidden = await call("listForumTopics", {});
+  assert.equal(stillHidden.data.topics.length, 1);
+  assert.equal(stillHidden.data.topics[0].replies.length, 0, "resposta pendente não aparece");
+
+  const approveRep = await call("approveForumReply", { id: forumReplyId }, { adminKey: "chave-admin-de-teste" });
+  assert.equal(approveRep.status, 200);
+  const gold = await call("setReplyGold", { id: forumReplyId, gold: true }, { adminKey: "chave-admin-de-teste" });
+  assert.equal(gold.status, 200);
+
+  const visible = await call("listForumTopics", {});
+  assert.equal(visible.data.topics.length, 1);
+  assert.equal(visible.data.topics[0].replies.length, 1);
+  assert.equal(visible.data.topics[0].replies[0].isGold, true);
+  assert.ok(!JSON.stringify(visible.data).includes("RA-FORUM"), "payload público do fórum NÃO contém nenhum RA");
+
+  const ranking = await call("getForumRanking", {});
+  assert.equal(ranking.data.ranking.length, 2);
+  assert.equal(ranking.data.ranking[0].name, "Viajante Teste Dois");
+  assert.equal(ranking.data.ranking[0].points, 15, "resposta 5 + ouro 10 = 15");
+  assert.equal(ranking.data.ranking[1].points, 10, "tópico aprovado = 10");
+  assert.ok(!JSON.stringify(ranking.data).includes("RA-FORUM"), "ranking NÃO contém RA");
+
+  const report = await call("getForumReport", {}, { adminKey: "chave-admin-de-teste" });
+  const dois = report.data.students.find((s: any) => s.name === "Viajante Teste Dois");
+  assert.equal(dois.points, 15);
+  assert.equal(dois.nota, 5, "nota do ciclo = 15 ÷ 3 = 5,0");
+  const um = report.data.students.find((s: any) => s.name === "Viajante Teste Um");
+  assert.equal(um.nota, 3.3, "nota do ciclo = 10 ÷ 3 ≈ 3,3");
+  ok("(f2) Fórum: tópico e resposta passam pela moderação, ouro vale +10, ranking e relatório batem — sem RA no público");
+}
+
+// --------------------- (f3) Fórum: semente e provocação da Esfinge; descarte
+{
+  const seed = await call("publishSeedTopic", {
+    title: "Para que serve a Filosofia?",
+    body: "Viajante, antes de todas as cartas: se a Filosofia não serve para nada, por que ela te incomoda?",
+  }, { adminKey: "chave-admin-de-teste" });
+  assert.equal(seed.status, 200);
+  const prov = await call("publishProvocation", {
+    topicId: forumTopicId,
+    body: "E se o sonho de hoje fosse justamente sobre isso, viajante?",
+  }, { adminKey: "chave-admin-de-teste" });
+  assert.equal(prov.status, 200);
+
+  const visible = await call("listForumTopics", {});
+  const seedTopic = visible.data.topics.find((t: any) => t.id === seed.data.id);
+  assert.equal(seedTopic.kind, "seed");
+  assert.equal(seedTopic.studentName, "A Esfinge");
+  const main = visible.data.topics.find((t: any) => t.id === forumTopicId);
+  assert.equal(main.replies.length, 2);
+  assert.equal(main.replies[1].kind, "sphinx");
+
+  const ranking = await call("getForumRanking", {});
+  assert.ok(!ranking.data.ranking.some((r: any) => r.name === "A Esfinge"), "a Esfinge não pontua no ranking");
+
+  const dropSeed = await call("dismissForumTopic", { id: seed.data.id }, { adminKey: "chave-admin-de-teste" });
+  assert.equal(dropSeed.status, 200);
+  const dropMain = await call("dismissForumTopic", { id: forumTopicId }, { adminKey: "chave-admin-de-teste" });
+  assert.equal(dropMain.status, 200, "descartar também retira tópico já publicado");
+  const empty = await call("listForumTopics", {});
+  assert.deepEqual(empty.data, { topics: [] }, "descartar o tópico some com a discussão inteira");
+  const ranking2 = await call("getForumRanking", {});
+  assert.deepEqual(ranking2.data, { ranking: [] }, "sem tópicos aprovados, ninguém pontua");
+  ok("(f3) Fórum: semente e provocação da Esfinge publicam sem pontuar; descarte limpa a vista e o ranking");
 }
 
 // ------------------------------------------------- trava anti-força-bruta

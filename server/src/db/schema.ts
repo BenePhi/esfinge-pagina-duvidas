@@ -8,7 +8,7 @@
 // publica a resposta (`answered`); o que nunca deve aparecer é
 // `dismissed`. Nada é semeado: o mural começa vazio.
 
-import { pgTable, serial, text, timestamp } from "drizzle-orm/pg-core";
+import { boolean, integer, pgTable, serial, text, timestamp } from "drizzle-orm/pg-core";
 
 export const questions = pgTable("questions", {
   id: serial("id").primaryKey(),
@@ -57,4 +57,55 @@ export const materials = pgTable("materials", {
     .default("consulta"),
   url: text("url").notNull(),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+// Fórum dos Viajantes (Página 9): a sala onde os próprios alunos abrem os
+// temas e discutem entre si — diferente do Mural, onde quem responde é a
+// Esfinge. Um tópico nasce `pending` (fila da moderação, invisível) e só
+// aparece quando o professor aprova; idem para cada resposta. `kind`:
+//  - tópico "student": aberto por um aluno (nome + RA, como nas perguntas);
+//  - tópico "seed": a pergunta-semente lançada pela Esfinge (autora
+//    "A Esfinge"), já nasce aprovada — é o professor quem a publica pela
+//    ação própria, depois de aprovar o texto nos bastidores.
+// O fórum começa VAZIO por desenho: nenhuma linha é semeada aqui.
+export const forumTopics = pgTable("forum_topics", {
+  id: serial("id").primaryKey(),
+  studentName: text("student_name").notNull(),
+  // RA: só identificação, para a conferência do professor na moderação —
+  // NUNCA devolvido pelas ações públicas do fórum (nem no ranking).
+  studentRa: text("student_ra").notNull().default(""),
+  classCode: text("class_code").notNull().default(""),
+  title: text("title").notNull(),
+  body: text("body").notNull().default(""),
+  kind: text("kind", { enum: ["student", "seed"] }).notNull().default("student"),
+  status: text("status", { enum: ["pending", "approved", "dismissed"] })
+    .notNull()
+    .default("pending"),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  approvedAt: timestamp("approved_at", { withTimezone: true }),
+});
+
+// Respostas do Fórum. `kind`:
+//  - "student": resposta de um aluno (vale 5 pontos quando aprovada;
+//    +10 se o professor a marcar como Intervenção de Ouro — `isGold`);
+//  - "sphinx": a provocação da Esfinge — a mediação dela NÃO responde,
+//    só lança novas perguntas; nasce aprovada pela ação própria.
+// Uma resposta só aparece (e só pontua) se ela E o tópico estiverem
+// aprovados: descartar o tópico apaga a discussão inteira da vista pública.
+export const forumReplies = pgTable("forum_replies", {
+  id: serial("id").primaryKey(),
+  topicId: integer("topic_id")
+    .notNull()
+    .references(() => forumTopics.id),
+  studentName: text("student_name").notNull(),
+  studentRa: text("student_ra").notNull().default(""),
+  classCode: text("class_code").notNull().default(""),
+  body: text("body").notNull(),
+  kind: text("kind", { enum: ["student", "sphinx"] }).notNull().default("student"),
+  isGold: boolean("is_gold").notNull().default(false),
+  status: text("status", { enum: ["pending", "approved", "dismissed"] })
+    .notNull()
+    .default("pending"),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  approvedAt: timestamp("approved_at", { withTimezone: true }),
 });
