@@ -541,7 +541,7 @@ function PageIndex({
     <nav aria-label="Índice de páginas" className="sticky top-0 z-10 -mx-4 bg-[var(--bg)]/95 px-4 pb-2 pt-3 backdrop-blur">
       <ol className="no-scrollbar -mx-1 flex flex-nowrap gap-1.5 overflow-x-auto px-1 pb-0.5 sm:flex-wrap sm:overflow-visible">
         {STUDENT_PAGES.map((p) => {
-          const locked = (p.id === "mural" || p.id === "perguntar" || p.id === "skepsis" || p.id === "biblioteca" || p.id === "professor" || p.id === "sugestoes") && !unlocked;
+          const locked = (p.id === "mural" || p.id === "perguntar" || p.id === "skepsis" || p.id === "biblioteca" || p.id === "professor" || p.id === "sugestoes" || p.id === "forum") && !unlocked;
           const active = page === p.id;
           return (
             <li key={p.id} className="shrink-0">
