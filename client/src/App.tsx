@@ -1511,6 +1511,10 @@ function SkepsisSection() {
         </p>
       </div>
 
+      {/* Ranking da jornada: abre a página, logo depois do cabeçalho —
+          é a corrida que o viajante vê antes de ler as regras. */}
+      <JourneyRanking />
+
       {/* Bloco 1 — Regras */}
       <div className="mt-5 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5 shadow-sm">
         <h3 className="font-[family-name:var(--font-display)] text-xl font-semibold">📜 Regras do jogo</h3>
@@ -1570,15 +1574,16 @@ function SkepsisSection() {
           — ela entra na fila da turma e a resposta vale para todos.
         </p>
       </div>
-
-      <JourneyRanking />
     </section>
   );
 }
 
-/* Bloco "Ranking da jornada": os viajantes que já estão na arena, vindos
-   do endpoint público somente-leitura da arena (apelido, cartas vencidas
-   e pontos — SÓ apelidos de jogador, nunca nomes reais). A arena dorme
+/* Bloco "Ranking da jornada": abre a página do jogo, logo depois do
+   cabeçalho. Os viajantes que já estão na arena, vindos do endpoint
+   público somente-leitura da arena (apelido, cartas vencidas e pontos —
+   SÓ apelidos de jogador, nunca nomes reais). Cada viajante é uma barra
+   de progresso de 1 a 32 cartas (a barra É a jornada); os pontos ficam
+   como número secundário. A arena dorme
    no plano gratuito: a primeira busca pode demorar, então o bloco mostra
    um aviso discreto enquanto acorda; se a busca falhar, o bloco some em
    silêncio — a página do jogo não depende dele para funcionar. */
@@ -1623,24 +1628,52 @@ function JourneyRanking() {
     <div className="mt-5 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5 shadow-sm">
       <h3 className="font-[family-name:var(--font-display)] text-xl font-semibold">🏆 Ranking da jornada</h3>
       <p className="mt-1.5 text-sm leading-relaxed text-[var(--dim)]">
-        Quem já atravessou mais cartas na arena — pelos apelidos de jogador, como manda o jogo. Que seja o teu
-        nome aí em cima em breve, viajante.
+        Quem já atravessou mais cartas na arena — pelos apelidos de jogador, como manda o jogo. Cada barra é a
+        travessia de um viajante, de 1 a 32 cartas. Que seja o teu nome aí em cima em breve, viajante.
       </p>
-      <ol className="mt-3 flex flex-col gap-2">
-        {leaderboard.data.map((entry, index) => (
-          <li
-            key={`${entry.username}-${index}`}
-            className="flex items-center gap-3 rounded-xl bg-[var(--surface-alt)] px-4 py-2.5"
-          >
-            <span aria-hidden="true" className="w-7 shrink-0 text-center text-base font-bold">
-              {medals[index] ?? `${index + 1}.`}
-            </span>
-            <span className="min-w-0 flex-1 truncate font-semibold">{entry.username}</span>
-            <span className="shrink-0 text-sm text-[var(--dim)]">
-              {entry.cardsWon} {entry.cardsWon === 1 ? "carta" : "cartas"} · {entry.points} pts
-            </span>
-          </li>
-        ))}
+      <ol className="mt-3 flex flex-col gap-2.5">
+        {leaderboard.data.map((entry, index) => {
+          const cards = Math.min(32, Math.max(0, entry.cardsWon));
+          const pct = (cards / 32) * 100;
+          const complete = cards >= 32;
+          return (
+            <li
+              key={`${entry.username}-${index}`}
+              className="rounded-xl bg-[var(--surface-alt)] px-4 py-3"
+            >
+              <div className="flex items-baseline gap-3">
+                <span aria-hidden="true" className="w-7 shrink-0 text-center text-base font-bold">
+                  {medals[index] ?? `${index + 1}.`}
+                </span>
+                <span className="min-w-0 flex-1 truncate font-semibold">{entry.username}</span>
+                {complete && (
+                  <span className="shrink-0 text-xs font-bold text-[var(--gold)]">✦ jornada completa</span>
+                )}
+                <span className="shrink-0 text-sm font-semibold">
+                  {cards} de 32 cartas
+                </span>
+                <span className="shrink-0 text-xs text-[var(--dim)]">{entry.points} pts</span>
+              </div>
+              <div
+                role="progressbar"
+                aria-valuemin={0}
+                aria-valuemax={32}
+                aria-valuenow={cards}
+                aria-label={`${entry.username}: ${cards} de 32 cartas vencidas`}
+                className="mt-2 h-2.5 overflow-hidden rounded-full"
+                style={{ backgroundColor: "var(--border)" }}
+              >
+                <div
+                  className="h-full rounded-full"
+                  style={{
+                    width: `${pct}%`,
+                    background: "linear-gradient(90deg, var(--accent), var(--gold))",
+                  }}
+                />
+              </div>
+            </li>
+          );
+        })}
       </ol>
     </div>
   );
