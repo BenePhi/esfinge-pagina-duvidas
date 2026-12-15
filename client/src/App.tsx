@@ -2645,7 +2645,106 @@ function SuggestionCard({ suggestion }: { suggestion: Suggestion }) {
    pontos (tópico aprovado 10 · resposta aprovada 5 · Intervenção de
    Ouro +10) e alimenta o Ranking dos Viajantes e a nota da atividade
    (pontos ÷ 3, teto 10, por ciclo). O fórum começa VAZIO por desenho:
-   as sementes caem no ritmo das aulas. */
+   as sementes caem no ritmo das aulas. O viajante identificado vê a
+   própria barra do ciclo (ForumMyCycleBar) e o ranking público corre
+   em barras de néon, na mesma linguagem visual das barras da Página 5. */
+
+/* A barra pessoal do ciclo: o viajante identificado vê a PRÓPRIA corrida
+   — quantos pontos já fez neste ciclo e quanto falta para fechá-lo (30
+   pontos = nota 10 do ciclo; a nota parcial é pontos ÷ 3). A conta é do
+   servidor (getMyForumCycle, que casa nome+RA com os itens aprovados do
+   próprio aluno — o RA nunca volta no payload). O visual é o mesmo néon
+   das barras da Página 5: preenchimento que se anima ao carregar e a
+   ponta acesa pulsando; quem fecha o ciclo ganha o pulso forte do
+   líder. Se a consulta falhar, o cartão some em silêncio — a página do
+   fórum não depende dele. */
+function ForumMyCycleBar({ studentName, studentRa }: { studentName: string; studentRa: string }) {
+  const mine = useQuery({
+    queryKey: ["forum-my-cycle", studentName, studentRa],
+    queryFn: () => api.getMyForumCycle({ studentName, studentRa }),
+  });
+
+  if (mine.isPending) {
+    return (
+      <div className="mt-5 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5 shadow-sm">
+        <p className="text-sm leading-relaxed text-[var(--dim)]">Consultando a tua travessia neste ciclo…</p>
+      </div>
+    );
+  }
+  if (mine.isError || !mine.data) return null;
+
+  const { points, cycle, target, note, closed } = mine.data;
+  const pct = Math.min(100, (points / target) * 100);
+  const missing = Math.max(0, target - points);
+  const complete = points >= target;
+  const notaTxt = note.toFixed(1).replace(".", ",");
+
+  return (
+    <div className="mt-5 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5 shadow-sm">
+      <h3 className="font-[family-name:var(--font-display)] text-xl font-semibold">
+        🌀 A tua travessia — ciclo {cycle}
+      </h3>
+      <p className="mt-2 leading-relaxed">
+        {closed ? (
+          <>
+            A jornada do Fórum se encerrou. No ciclo 2, você fez{" "}
+            <strong>{points} pontos</strong> — nota <strong>{notaTxt}</strong> do ciclo.
+          </>
+        ) : complete ? (
+          <>
+            Você tem <strong>{points} pontos</strong> neste ciclo — <strong>ciclo fechado!</strong> ✦ Nota{" "}
+            <strong>{notaTxt}</strong>, a nota cheia da atividade.
+          </>
+        ) : (
+          <>
+            Você tem <strong>{points} pontos</strong> neste ciclo — faltam <strong>{missing}</strong> para
+            fechar o ciclo ({target} pontos = nota 10). Tua nota parcial: <strong>{notaTxt}</strong>.
+          </>
+        )}
+      </p>
+      <div
+        role="progressbar"
+        aria-valuemin={0}
+        aria-valuemax={target}
+        aria-valuenow={points}
+        aria-label={`Teus pontos neste ciclo: ${points} de ${target}`}
+        className="relative mt-3 h-2.5 rounded-full"
+        style={{ backgroundColor: "var(--border)" }}
+      >
+        <div
+          className="bar-fill relative h-full rounded-full"
+          style={{
+            width: `${pct}%`,
+            background: "linear-gradient(90deg, var(--accent), var(--gold))",
+            boxShadow: complete
+              ? "0 0 14px 2px color-mix(in srgb, var(--gold) 55%, transparent), 0 0 7px color-mix(in srgb, var(--accent) 50%, transparent)"
+              : "0 0 8px color-mix(in srgb, var(--gold) 45%, transparent), 0 0 4px color-mix(in srgb, var(--accent) 35%, transparent)",
+          }}
+        >
+          {pct > 0 && (
+            <span
+              aria-hidden="true"
+              className={`absolute rounded-full ${complete ? "neon-tip-leader" : "neon-tip"}`}
+              style={{
+                right: 0,
+                top: "50%",
+                width: complete ? 12 : 10,
+                height: complete ? 12 : 10,
+                transform: "translate(50%, -50%)",
+                background: "radial-gradient(circle, #fffbef 0%, var(--gold) 45%, transparent 72%)",
+                boxShadow: `0 0 ${complete ? 14 : 10}px ${complete ? 3 : 2}px color-mix(in srgb, var(--gold) 60%, transparent)`,
+              }}
+            />
+          )}
+        </div>
+      </div>
+      <p className="mt-2 text-sm leading-relaxed text-[var(--dim)]">
+        A barra anda quando a moderação libera tuas participações: tópico aprovado 10 · resposta aprovada 5 ·
+        Intervenção de Ouro +10.
+      </p>
+    </div>
+  );
+}
 
 function ForumSection({ studentName, studentRa }: { studentName: string; studentRa: string }) {
   const topics = useQuery({ queryKey: ["forum-topics"], queryFn: () => api.listForumTopics({ limit: 50 }) });
@@ -2684,6 +2783,10 @@ function ForumSection({ studentName, studentRa }: { studentName: string; student
         </div>
       </div>
 
+      {/* A barra pessoal do viajante identificado: a própria corrida
+          neste ciclo, no mesmo néon das barras da Página 5. */}
+      <ForumMyCycleBar studentName={studentName} studentRa={studentRa} />
+
       {/* Como vale a participação */}
       <div className="mt-5 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5 shadow-sm">
         <h3 className="font-[family-name:var(--font-display)] text-xl font-semibold">🌿 Como funciona a participação</h3>
@@ -2695,24 +2798,74 @@ function ForumSection({ studentName, studentRa }: { studentName: string; student
         </ul>
       </div>
 
-      {/* Ranking dos Viajantes */}
+      {/* Ranking dos Viajantes: a corrida da turma em barras de néon —
+          a mesma linguagem das barras da Página 5. Cada barra é
+          proporcional aos pontos do líder (o primeiro é a régua da
+          corrida), o preenchimento se anima ao carregar e a ponta
+          acesa pulsa; a do líder, mais rápido e mais fundo. Nome e
+          pontos visíveis; o RA nunca aparece aqui. */}
       {ranking.data && ranking.data.ranking.length > 0 && (
         <div className="mt-5 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5 shadow-sm">
           <h3 className="font-[family-name:var(--font-display)] text-xl font-semibold">🏆 Ranking dos Viajantes</h3>
-          <ol className="mt-3 flex flex-col gap-2">
-            {ranking.data.ranking.slice(0, 10).map((entry, index) => (
-              <li key={`${entry.name}-${index}`} className="flex items-center gap-3 rounded-xl bg-[var(--surface-alt)] px-4 py-2.5">
-                <span aria-hidden="true" className="w-7 shrink-0 text-center text-base font-bold">
-                  {["🥇", "🥈", "🥉"][index] ?? `${index + 1}.`}
-                </span>
-                <span className="min-w-0 flex-1 truncate font-semibold">{entry.name}</span>
-                <span className="shrink-0 text-sm text-[var(--dim)]">
-                  {entry.topics} {entry.topics === 1 ? "tópico" : "tópicos"} · {entry.replies}{" "}
-                  {entry.replies === 1 ? "resposta" : "respostas"}
-                  {entry.golds > 0 ? ` · ${entry.golds} ✦` : ""} · <strong className="text-[var(--gold)]">{entry.points} pts</strong>
-                </span>
-              </li>
-            ))}
+          <ol className="mt-3 flex flex-col gap-2.5">
+            {ranking.data.ranking.slice(0, 10).map((entry, index) => {
+              const leaderPoints = ranking.data.ranking[0]?.points ?? 0;
+              const pct = leaderPoints > 0 ? (entry.points / leaderPoints) * 100 : 0;
+              const isLeader = index === 0;
+              return (
+                <li key={`${entry.name}-${index}`} className="rounded-xl bg-[var(--surface-alt)] px-4 py-3">
+                  <div className="flex items-baseline gap-3">
+                    <span aria-hidden="true" className="w-7 shrink-0 text-center text-base font-bold">
+                      {["🥇", "🥈", "🥉"][index] ?? `${index + 1}.`}
+                    </span>
+                    <span className="min-w-0 flex-1 truncate font-semibold">{entry.name}</span>
+                    <span className="shrink-0 text-sm text-[var(--dim)]">
+                      {entry.topics} {entry.topics === 1 ? "tópico" : "tópicos"} · {entry.replies}{" "}
+                      {entry.replies === 1 ? "resposta" : "respostas"}
+                      {entry.golds > 0 ? ` · ${entry.golds} ✦` : ""}
+                    </span>
+                    <strong className="shrink-0 text-[var(--gold)]">{entry.points} pts</strong>
+                  </div>
+                  <div
+                    role="progressbar"
+                    aria-valuemin={0}
+                    aria-valuemax={leaderPoints}
+                    aria-valuenow={entry.points}
+                    aria-label={`${entry.name}: ${entry.points} pontos de participação`}
+                    className="relative mt-2 h-2.5 rounded-full"
+                    style={{ backgroundColor: "var(--border)" }}
+                  >
+                    <div
+                      className="bar-fill relative h-full rounded-full"
+                      style={{
+                        width: `${pct}%`,
+                        animationDelay: `${Math.min(index, 8) * 80}ms`,
+                        background: "linear-gradient(90deg, var(--accent), var(--gold))",
+                        boxShadow: isLeader
+                          ? "0 0 14px 2px color-mix(in srgb, var(--gold) 55%, transparent), 0 0 7px color-mix(in srgb, var(--accent) 50%, transparent)"
+                          : "0 0 8px color-mix(in srgb, var(--gold) 45%, transparent), 0 0 4px color-mix(in srgb, var(--accent) 35%, transparent)",
+                      }}
+                    >
+                      {pct > 0 && (
+                        <span
+                          aria-hidden="true"
+                          className={`absolute rounded-full ${isLeader ? "neon-tip-leader" : "neon-tip"}`}
+                          style={{
+                            right: 0,
+                            top: "50%",
+                            width: isLeader ? 12 : 10,
+                            height: isLeader ? 12 : 10,
+                            transform: "translate(50%, -50%)",
+                            background: "radial-gradient(circle, #fffbef 0%, var(--gold) 45%, transparent 72%)",
+                            boxShadow: `0 0 ${isLeader ? 14 : 10}px ${isLeader ? 3 : 2}px color-mix(in srgb, var(--gold) 60%, transparent)`,
+                          }}
+                        />
+                      )}
+                    </div>
+                  </div>
+                </li>
+              );
+            })}
           </ol>
         </div>
       )}

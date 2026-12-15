@@ -403,6 +403,42 @@ let forumReplyId = 0;
   ok("(f3) Fórum: semente e provocação da Esfinge publicam sem pontuar; descarte limpa a vista e o ranking");
 }
 
+// --------------------- (f4) Fórum: a barra pessoal do ciclo (getMyForumCycle)
+{
+  const ghost = await call("getMyForumCycle", { studentName: "Ninguém Ainda", studentRa: "RA-INEXISTENTE" });
+  assert.equal(ghost.status, 200, "nome+RA sem itens não é erro");
+  assert.equal(ghost.data.points, 0);
+  assert.equal(ghost.data.target, 30);
+  assert.equal(ghost.data.note, 0);
+  assert.equal(ghost.data.cycle, 1, "a bancada roda antes da NP1 de 2027: ciclo 1");
+  assert.equal(ghost.data.closed, false);
+  assert.ok(!JSON.stringify(ghost.data).includes("RA-INEXISTENTE"), "a barra pessoal NÃO devolve o RA");
+
+  const sub = await call("submitForumTopic", {
+    studentName: "Viajante Do Ciclo",
+    studentRa: "RA-CICLO-1",
+    title: "O mito ainda mora em nós?",
+    body: "Tópico para conferir a barra pessoal do ciclo.",
+  });
+  assert.equal(sub.status, 200);
+  const before = await call("getMyForumCycle", { studentName: "Viajante Do Ciclo", studentRa: "RA-CICLO-1" });
+  assert.equal(before.data.points, 0, "tópico pendente ainda não pontua na barra");
+
+  const approve = await call("approveForumTopic", { id: sub.data.id }, { adminKey: "chave-admin-de-teste" });
+  assert.equal(approve.status, 200);
+  const mine = await call("getMyForumCycle", { studentName: "viajante do ciclo", studentRa: "RA-CICLO-1" });
+  assert.equal(mine.data.points, 10, "tópico aprovado = 10 pontos no ciclo (nome casa sem distinção de caixa)");
+  assert.equal(mine.data.note, 3.3, "nota parcial = 10 ÷ 3 ≈ 3,3");
+  const wrongRa = await call("getMyForumCycle", { studentName: "Viajante Do Ciclo", studentRa: "RA-ERRADO" });
+  assert.equal(wrongRa.data.points, 0, "RA diferente não enxerga os pontos de outro viajante");
+
+  const drop = await call("dismissForumTopic", { id: sub.data.id }, { adminKey: "chave-admin-de-teste" });
+  assert.equal(drop.status, 200);
+  const after = await call("getMyForumCycle", { studentName: "Viajante Do Ciclo", studentRa: "RA-CICLO-1" });
+  assert.equal(after.data.points, 0, "descartar o tópico zera a barra — bancada termina limpa");
+  ok("(f4) Barra pessoal do ciclo: 0 para quem não tem itens, conta só aprovados do próprio aluno, sem devolver RA");
+}
+
 // ------------------------------------------------- trava anti-força-bruta
 {
   for (let i = 0; i < 5; i++) {

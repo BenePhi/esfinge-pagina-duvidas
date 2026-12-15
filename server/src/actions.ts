@@ -113,6 +113,41 @@ function toPendingQuestion(row: QuestionRow): z.infer<typeof pendingQuestionShap
 
 export const FORUM_POINTS = { topic: 10, reply: 5, gold: 10 } as const;
 
+/* O alvo do ciclo no Fórum: 30 pontos fecham a nota da atividade do
+   ciclo (pontos ÷ 3, teto 10 — a mesma conta do relatório). */
+export const FORUM_CYCLE_TARGET = 30 as const;
+
+/* Os ciclos do Fórum, pelas datas das provas no calendário da
+   disciplina — sempre no fuso America/Sao_Paulo (UTC-3, sem horário de
+   verão): ciclo 1 até a NP1 (17/03/2027, inclusive); ciclo 2 de
+   18/03/2027 até a NP2 (09/06/2027, inclusive). Depois da NP2, a
+   jornada do Fórum está encerrada e o que vale é o total do ciclo 2.
+   O recorte é pelo approvedAt: um item conta no ciclo em que o
+   professor o liberou. */
+export function forumCurrentCycle(now: Date): {
+  cycle: 1 | 2;
+  closed: boolean;
+  range: { from?: Date; to?: Date };
+} {
+  const spToday = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "America/Sao_Paulo",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(now);
+  const cycle2 = {
+    from: new Date("2027-03-18T00:00:00.000-03:00"),
+    to: new Date("2027-06-09T23:59:59.999-03:00"),
+  };
+  if (spToday <= "2027-03-17") {
+    return { cycle: 1, closed: false, range: { to: new Date("2027-03-17T23:59:59.999-03:00") } };
+  }
+  if (spToday <= "2027-06-09") {
+    return { cycle: 2, closed: false, range: cycle2 };
+  }
+  return { cycle: 2, closed: true, range: cycle2 };
+}
+
 const publicForumReplyShape = z.object({
   id: z.number(),
   studentName: z.string(),
@@ -700,6 +735,37 @@ export const Actions = {
         ranking: entries
           .map(({ name, points, topics, replies, golds }) => ({ name, points, topics, replies, golds }))
           .sort((a, b) => b.points - a.points || a.name.localeCompare(b.name)),
+      };
+    },
+  }),
+
+  getMyForumCycle: defineAction({
+    description:
+      "The student's own Fórum dos Viajantes bar: how many participation points THEY have in the current cycle (approved items only, counted by approval date in America/Sao_Paulo — cycle 1 until the NP1 on 17/03/2027, cycle 2 from 18/03/2027 until the NP2 on 09/06/2027; after that, the closed journey answers with the cycle-2 total). Target is 30 points (the cycle grade is points ÷ 3, capped at 10). The student identifies with full name + RA exactly as in their submissions; the RA is used only to find their own items and is never returned. No match means 0 points, never an error.",
+    request: z.object({
+      studentName: z.string().trim().min(1).max(80),
+      studentRa: z.string().trim().min(1).max(30),
+    }),
+    response: z.object({
+      points: z.number(),
+      cycle: z.number().int(),
+      target: z.literal(FORUM_CYCLE_TARGET),
+      note: z.number(),
+      closed: z.boolean(),
+    }),
+    async handler(ctx, args) {
+      const { cycle, closed, range } = forumCurrentCycle(new Date());
+      const entries = await forumParticipation(ctx.db, range);
+      const mine = entries.find(
+        (e) => e.ra === args.studentRa && e.name.toLowerCase() === args.studentName.toLowerCase(),
+      );
+      const points = mine?.points ?? 0;
+      return {
+        points,
+        cycle,
+        target: FORUM_CYCLE_TARGET,
+        note: Math.min(10, Math.round((points / 3) * 10) / 10),
+        closed,
       };
     },
   }),
