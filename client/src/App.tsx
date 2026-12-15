@@ -285,6 +285,24 @@ export function App() {
     >
       <SafeAreaTopScrim backgroundColor="var(--bg)" />
       <main className="mx-auto w-full max-w-3xl px-4 pb-10 text-[var(--text)]">
+        {/* MARCA DA CASA — o batismo em destaque (15/12/2026): como a
+            arena exibe a marca SKEPSIS, aqui a ESFINGE Ψ abre todas as
+            páginas, em faixa própria, com o lema logo abaixo. O Ψ é
+            parte da palavra-marca (tipográfico, dentro do nome) — não é
+            um símbolo solto, por isso não duplica o Ψ que brilha dentro
+            da imagem da Esfinge no Portal. */}
+        <header className="pb-4 pt-6 text-center">
+          <p className="font-[family-name:var(--font-display)] text-4xl font-black tracking-[0.08em] text-[var(--text)]">
+            ESFINGE <span className="text-[var(--gold)]">Ψ</span>
+          </p>
+          <p className="mt-1.5 font-[family-name:var(--font-display)] text-base italic text-[var(--dim)]">
+            Quem pergunta, atravessa
+          </p>
+          <div
+            aria-hidden="true"
+            className="mx-auto mt-4 h-px w-44 bg-gradient-to-r from-transparent via-[var(--gold)] to-transparent"
+          />
+        </header>
         {/* A COR do guardião na visita: um filete fino no topo, na dupla de
             cores dele (Freud sépia/vinho, Jung verde-água/ouro, Lacan
             prata/violeta) — discreto, sem tomar o lugar do roxo/dourado. */}
@@ -434,10 +452,7 @@ export function App() {
         {/* RODAPÉ DA CASA — o batismo oficial (15/12/2026): o nome da
             página e o selo da versão, discretos, em todas as páginas. */}
         <footer className="mt-10 border-t border-[var(--border)] pt-5 pb-2 text-center">
-          <p aria-hidden="true" className="font-[family-name:var(--font-display)] text-lg leading-none text-[var(--gold)]">
-            Ψ
-          </p>
-          <p className="mt-2 font-[family-name:var(--font-display)] text-sm font-semibold tracking-wide text-[var(--text)]">
+          <p className="font-[family-name:var(--font-display)] text-sm font-semibold tracking-wide text-[var(--text)]">
             ESFINGE <span className="text-[var(--gold)]">Ψ</span> — Quem pergunta, atravessa
           </p>
           <p className="mt-2">
