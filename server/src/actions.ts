@@ -62,12 +62,56 @@ function requireProfessor(ctx: ActionCtx) {
   }
 }
 
+/* ----------------------------------------------------- Porta do Convidado
+   Duas portas na identificação (desenho aprovado pelo Prof. Bene em
+   15/12/2026): o ALUNO entra com nome completo + RA, participa de tudo
+   e pontua; o VISITANTE (professor, coordenação, convidado) entra com
+   nome completo + função, SEM RA — vê todas as páginas e pode
+   participar apenas de Perguntar à Esfinge, Fala viajante e Fórum.
+   Todo conteúdo carrega a marca do autor (authorKind + guestRole): o
+   visitante aparece com o selo VISITANTE/CONVIDADO e NUNCA pontua —
+   ranking, relatório e barra do ciclo contam só autores "student". */
+
+export const GUEST_ROLES = ["Professor(a)", "Coordenação", "Convidado(a)"] as const;
+
+const authorIdentityFields = {
+  authorKind: z.enum(["student", "guest"]).default("student"),
+  guestRole: z.enum(GUEST_ROLES).optional(),
+};
+
+/* A regra da porta, valendo nos quatro envios (pergunta, sugestão,
+   tópico e resposta do fórum): aluno sem RA não entra; visitante sem
+   função declarada também não. O RA do aluno segue obrigatório — só
+   quem entra pela porta do visitante é que não tem RA para dar. */
+function refineAuthorIdentity(
+  val: { authorKind: "student" | "guest"; guestRole?: (typeof GUEST_ROLES)[number]; studentRa?: string },
+  ctx: { addIssue: (issue: { code: "custom"; path: string[]; message: string }) => void },
+) {
+  if (val.authorKind === "guest") {
+    if (!val.guestRole) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["guestRole"],
+        message: "Quem entra como visitante precisa dizer a sua função: professor(a), coordenação ou convidado(a).",
+      });
+    }
+  } else if (val.studentRa !== undefined && val.studentRa.trim() === "") {
+    ctx.addIssue({
+      code: "custom",
+      path: ["studentRa"],
+      message: "Aluno entra com o nome completo e o RA — é o RA que abre a porta com o nome.",
+    });
+  }
+}
+
 // Public shape: what the whole class may see on the board. It carries the
 // student's NAME only — the RA (registro acadêmico) is identification data
 // and is never exposed publicly.
 const publicQuestionShape = z.object({
   id: z.number(),
   studentName: z.string(),
+  authorKind: z.enum(["student", "guest"]),
+  guestRole: z.string(),
   topic: z.string(),
   body: z.string(),
   answer: z.string().nullable(),
@@ -89,6 +133,8 @@ function toPublicQuestion(row: QuestionRow): z.infer<typeof publicQuestionShape>
   return {
     id: row.id,
     studentName: row.studentName,
+    authorKind: row.authorKind,
+    guestRole: row.guestRole,
     topic: row.topic,
     body: row.body,
     answer: row.answer,
@@ -151,6 +197,8 @@ export function forumCurrentCycle(now: Date): {
 const publicForumReplyShape = z.object({
   id: z.number(),
   studentName: z.string(),
+  authorKind: z.enum(["student", "guest"]),
+  guestRole: z.string(),
   body: z.string(),
   kind: z.enum(["student", "sphinx"]),
   isGold: z.boolean(),
@@ -161,6 +209,8 @@ const publicForumReplyShape = z.object({
 const publicForumTopicShape = z.object({
   id: z.number(),
   studentName: z.string(),
+  authorKind: z.enum(["student", "guest"]),
+  guestRole: z.string(),
   title: z.string(),
   body: z.string(),
   kind: z.enum(["student", "seed"]),
@@ -173,6 +223,8 @@ const pendingForumTopicShape = z.object({
   id: z.number(),
   studentName: z.string(),
   studentRa: z.string(),
+  authorKind: z.enum(["student", "guest"]),
+  guestRole: z.string(),
   classCode: z.string(),
   title: z.string(),
   body: z.string(),
@@ -186,6 +238,8 @@ const pendingForumReplyShape = z.object({
   topicTitle: z.string(),
   studentName: z.string(),
   studentRa: z.string(),
+  authorKind: z.enum(["student", "guest"]),
+  guestRole: z.string(),
   classCode: z.string(),
   body: z.string(),
   isGold: z.boolean(),
@@ -199,6 +253,8 @@ function toPublicForumReply(row: ForumReplyRow): z.infer<typeof publicForumReply
   return {
     id: row.id,
     studentName: row.studentName,
+    authorKind: row.authorKind,
+    guestRole: row.guestRole,
     body: row.body,
     kind: row.kind,
     isGold: row.isGold,
@@ -211,6 +267,8 @@ function toPublicForumTopic(row: ForumTopicRow): Omit<z.infer<typeof publicForum
   return {
     id: row.id,
     studentName: row.studentName,
+    authorKind: row.authorKind,
+    guestRole: row.guestRole,
     title: row.title,
     body: row.body,
     kind: row.kind,
@@ -224,6 +282,8 @@ function toPendingForumTopic(row: ForumTopicRow): z.infer<typeof pendingForumTop
     id: row.id,
     studentName: row.studentName,
     studentRa: row.studentRa,
+    authorKind: row.authorKind,
+    guestRole: row.guestRole,
     classCode: row.classCode,
     title: row.title,
     body: row.body,
@@ -238,6 +298,8 @@ function toPendingForumReply(row: ForumReplyRow): Omit<z.infer<typeof pendingFor
     topicId: row.topicId,
     studentName: row.studentName,
     studentRa: row.studentRa,
+    authorKind: row.authorKind,
+    guestRole: row.guestRole,
     classCode: row.classCode,
     body: row.body,
     isGold: row.isGold,
@@ -285,13 +347,16 @@ async function forumParticipation(
     return created;
   };
   for (const t of topics) {
-    if (t.kind !== "student" || !inRange(t.approvedAt)) continue;
+    // Só ALUNO pontua: tópico de visitante (authorKind "guest") entra na
+    // conversa, mas fica fora daqui — e, por consequência, fora do
+    // ranking, do relatório e da barra do ciclo.
+    if (t.kind !== "student" || t.authorKind !== "student" || !inRange(t.approvedAt)) continue;
     const e = entryFor(t.studentName, t.studentRa, t.classCode);
     e.topics += 1;
     e.points += FORUM_POINTS.topic;
   }
   for (const r of replies) {
-    if (r.kind !== "student" || !approvedTopicIds.has(r.topicId) || !inRange(r.approvedAt)) continue;
+    if (r.kind !== "student" || r.authorKind !== "student" || !approvedTopicIds.has(r.topicId) || !inRange(r.approvedAt)) continue;
     const e = entryFor(r.studentName, r.studentRa, r.classCode);
     e.replies += 1;
     e.points += FORUM_POINTS.reply;
@@ -356,14 +421,17 @@ export const Actions = {
 
   submitQuestion: defineAction({
     description:
-      "A student leaves a question for Iris with their full name and RA (academic registration, kept only for the professor's moderation check and never published); it enters the moderation queue and is not public until answered.",
-    request: z.object({
-      studentName: z.string().trim().min(1).max(80),
-      studentRa: z.string().trim().min(1).max(30),
-      classCode: z.string().trim().max(30).default(""),
-      topic: z.string().trim().max(60).default(""),
-      body: z.string().trim().min(3).max(1200),
-    }),
+      "A traveller leaves a question for the Esfinge: a student with full name and RA (academic registration, kept only for the professor's moderation check and never published), or a GUEST through the Porta do Convidado (full name + role, no RA). It enters the moderation queue and is not public until answered; a guest's published question carries the Visitante seal and role.",
+    request: z
+      .object({
+        studentName: z.string().trim().min(1).max(80),
+        studentRa: z.string().trim().max(30).default(""),
+        ...authorIdentityFields,
+        classCode: z.string().trim().max(30).default(""),
+        topic: z.string().trim().max(60).default(""),
+        body: z.string().trim().min(3).max(1200),
+      })
+      .superRefine(refineAuthorIdentity),
     response: z.object({ id: z.number() }),
     async handler(ctx, args) {
       const db = ctx.db;
@@ -371,7 +439,9 @@ export const Actions = {
         .insert(schema.questions)
         .values({
           studentName: args.studentName,
-          studentRa: args.studentRa,
+          studentRa: args.authorKind === "guest" ? "" : args.studentRa,
+          authorKind: args.authorKind,
+          guestRole: args.authorKind === "guest" ? (args.guestRole ?? "") : "",
           classCode: args.classCode.toUpperCase(),
           topic: args.topic,
           body: args.body,
@@ -444,19 +514,30 @@ export const Actions = {
 
   submitSuggestion: defineAction({
     description:
-      "A student sends a PRIVATE suggestion or critique (full name + RA + text). It is never published anywhere: it goes only to the professor's private queue in the moderation area.",
-    request: z.object({
-      studentName: z.string().trim().min(1).max(80),
-      studentRa: z.string().trim().min(1).max(30),
-      studentEmail: z.string().trim().email().max(120),
-      body: z.string().trim().min(3).max(1500),
-    }),
+      "A traveller sends a PRIVATE suggestion or critique (student: full name + RA; guest: full name + role, no RA — plus the e-mail for the professor's reply). It is never published anywhere: it goes only to the professor's private queue in the moderation area, with the CONVIDADO seal on guest entries.",
+    request: z
+      .object({
+        studentName: z.string().trim().min(1).max(80),
+        studentRa: z.string().trim().max(30).default(""),
+        ...authorIdentityFields,
+        studentEmail: z.string().trim().email().max(120),
+        body: z.string().trim().min(3).max(1500),
+      })
+      .superRefine(refineAuthorIdentity),
     response: z.object({ id: z.number() }),
     async handler(ctx, args) {
       const db = ctx.db;
       const [inserted] = await db
         .insert(schema.suggestions)
-        .values({ studentName: args.studentName, studentRa: args.studentRa, studentEmail: args.studentEmail, body: args.body, status: "pending" })
+        .values({
+          studentName: args.studentName,
+          studentRa: args.authorKind === "guest" ? "" : args.studentRa,
+          authorKind: args.authorKind,
+          guestRole: args.authorKind === "guest" ? (args.guestRole ?? "") : "",
+          studentEmail: args.studentEmail,
+          body: args.body,
+          status: "pending",
+        })
         .returning();
       if (!inserted) throw new Error("submitSuggestion: insert returned no rows");
       return { id: inserted.id };
@@ -475,6 +556,8 @@ export const Actions = {
           id: z.number(),
           studentName: z.string(),
           studentRa: z.string(),
+          authorKind: z.enum(["student", "guest"]),
+          guestRole: z.string(),
           studentEmail: z.string(),
           body: z.string(),
           createdAt: z.string(),
@@ -495,6 +578,8 @@ export const Actions = {
           id: r.id,
           studentName: r.studentName,
           studentRa: r.studentRa,
+          authorKind: r.authorKind,
+          guestRole: r.guestRole,
           studentEmail: r.studentEmail,
           body: r.body,
           createdAt: r.createdAt.toISOString(),
@@ -772,14 +857,17 @@ export const Actions = {
 
   submitForumTopic: defineAction({
     description:
-      "A student opens a new topic in the Fórum dos Viajantes (full name + RA, kept only for the professor's moderation check). It enters the moderation queue as pending — invisible until the professor approves it.",
-    request: z.object({
-      studentName: z.string().trim().min(1).max(80),
-      studentRa: z.string().trim().min(1).max(30),
-      classCode: z.string().trim().max(30).default(""),
-      title: z.string().trim().min(3).max(120),
-      body: z.string().trim().min(3).max(1500),
-    }),
+      "A traveller opens a new topic in the Fórum dos Viajantes: a student with full name + RA (kept only for the professor's moderation check), or a GUEST (full name + role, no RA). It enters the moderation queue as pending — invisible until the professor approves it. An approved student topic scores 10 points; an approved GUEST topic is published with the VISITANTE seal and scores nothing.",
+    request: z
+      .object({
+        studentName: z.string().trim().min(1).max(80),
+        studentRa: z.string().trim().max(30).default(""),
+        ...authorIdentityFields,
+        classCode: z.string().trim().max(30).default(""),
+        title: z.string().trim().min(3).max(120),
+        body: z.string().trim().min(3).max(1500),
+      })
+      .superRefine(refineAuthorIdentity),
     response: z.object({ id: z.number() }),
     async handler(ctx, args) {
       const db = ctx.db;
@@ -787,7 +875,9 @@ export const Actions = {
         .insert(schema.forumTopics)
         .values({
           studentName: args.studentName,
-          studentRa: args.studentRa,
+          studentRa: args.authorKind === "guest" ? "" : args.studentRa,
+          authorKind: args.authorKind,
+          guestRole: args.authorKind === "guest" ? (args.guestRole ?? "") : "",
           classCode: args.classCode.toUpperCase(),
           title: args.title,
           body: args.body,
@@ -802,14 +892,17 @@ export const Actions = {
 
   submitForumReply: defineAction({
     description:
-      "A student replies to a topic already published in the Fórum dos Viajantes (full name + RA, moderation-only). The reply enters the moderation queue as pending — invisible until the professor approves it.",
-    request: z.object({
-      topicId: z.number().int().positive(),
-      studentName: z.string().trim().min(1).max(80),
-      studentRa: z.string().trim().min(1).max(30),
-      classCode: z.string().trim().max(30).default(""),
-      body: z.string().trim().min(3).max(1500),
-    }),
+      "A traveller replies to a topic already published in the Fórum dos Viajantes: a student with full name + RA (moderation-only), or a GUEST (full name + role, no RA). The reply enters the moderation queue as pending — invisible until the professor approves it. An approved student reply scores 5 points; an approved GUEST reply is published with the VISITANTE seal and scores nothing.",
+    request: z
+      .object({
+        topicId: z.number().int().positive(),
+        studentName: z.string().trim().min(1).max(80),
+        studentRa: z.string().trim().max(30).default(""),
+        ...authorIdentityFields,
+        classCode: z.string().trim().max(30).default(""),
+        body: z.string().trim().min(3).max(1500),
+      })
+      .superRefine(refineAuthorIdentity),
     response: z.object({ id: z.number() }),
     async handler(ctx, args) {
       const db = ctx.db;
@@ -826,7 +919,9 @@ export const Actions = {
         .values({
           topicId: args.topicId,
           studentName: args.studentName,
-          studentRa: args.studentRa,
+          studentRa: args.authorKind === "guest" ? "" : args.studentRa,
+          authorKind: args.authorKind,
+          guestRole: args.authorKind === "guest" ? (args.guestRole ?? "") : "",
           classCode: args.classCode.toUpperCase(),
           body: args.body,
           kind: "student",
@@ -880,7 +975,7 @@ export const Actions = {
 
   approveForumTopic: defineAction({
     description:
-      "Approves a pending forum topic (professor only), publishing it in the Fórum dos Viajantes and scoring 10 participation points for its author.",
+      "Approves a pending forum topic (professor only), publishing it in the Fórum dos Viajantes and scoring 10 participation points for its author — student authors only: a guest's topic is published with the VISITANTE seal and scores nothing.",
     request: z.object({ id: z.number().int().positive() }),
     response: z.object({ ok: z.literal(true) }),
     async handler(ctx, args): Promise<{ ok: true }> {
@@ -918,7 +1013,7 @@ export const Actions = {
 
   approveForumReply: defineAction({
     description:
-      "Approves a pending forum reply (professor only), publishing it under its topic and scoring 5 participation points for its author (visible once the topic itself is published).",
+      "Approves a pending forum reply (professor only), publishing it under its topic and scoring 5 participation points for its author (visible once the topic itself is published) — student authors only: a guest's reply is published with the VISITANTE seal and scores nothing.",
     request: z.object({ id: z.number().int().positive() }),
     response: z.object({ ok: z.literal(true) }),
     async handler(ctx, args): Promise<{ ok: true }> {
@@ -965,6 +1060,7 @@ export const Actions = {
       const [row] = await db.select().from(schema.forumReplies).where(eq(schema.forumReplies.id, args.id)).limit(1);
       if (!row) throw new Error("Resposta não encontrada.");
       if (row.kind !== "student") throw new Error("Só respostas de alunos podem ser Intervenção de Ouro.");
+      if (row.authorKind !== "student") throw new Error("Respostas de visitantes não pontuam — não recebem Intervenção de Ouro.");
       if (row.status === "dismissed") throw new Error("Esta resposta foi descartada.");
       await db
         .update(schema.forumReplies)

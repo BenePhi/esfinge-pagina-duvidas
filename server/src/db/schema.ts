@@ -17,6 +17,14 @@ export const questions = pgTable("questions", {
   // professor conferir com a lista oficial da turma na fila de moderação
   // — NUNCA é devolvido pela ação pública do mural.
   studentRa: text("student_ra").notNull().default(""),
+  // Porta do Convidado (15/12/2026): quem escreveu — aluno da turma
+  // (nome + RA) ou visitante (nome + função, sem RA). As linhas antigas
+  // nascem "student" pelo default; visitante guarda a função em
+  // `guestRole` (Professor(a), Coordenação ou Convidado(a)).
+  authorKind: text("author_kind", { enum: ["student", "guest"] })
+    .notNull()
+    .default("student"),
+  guestRole: text("guest_role").notNull().default(""),
   classCode: text("class_code").notNull().default(""),
   topic: text("topic").notNull().default(""),
   body: text("body").notNull(),
@@ -36,6 +44,11 @@ export const suggestions = pgTable("suggestions", {
   id: serial("id").primaryKey(),
   studentName: text("student_name").notNull(),
   studentRa: text("student_ra").notNull().default(""),
+  // Porta do Convidado: visitante também sugere (nome + função, sem RA).
+  authorKind: text("author_kind", { enum: ["student", "guest"] })
+    .notNull()
+    .default("student"),
+  guestRole: text("guest_role").notNull().default(""),
   studentEmail: text("student_email").notNull().default(""),
   body: text("body").notNull(),
   status: text("status", { enum: ["pending", "archived"] })
@@ -74,6 +87,12 @@ export const forumTopics = pgTable("forum_topics", {
   // RA: só identificação, para a conferência do professor na moderação —
   // NUNCA devolvido pelas ações públicas do fórum (nem no ranking).
   studentRa: text("student_ra").notNull().default(""),
+  // Porta do Convidado: tópico de visitante (nome + função, sem RA)
+  // passa pela mesma moderação, sai com o selo VISITANTE e NÃO pontua.
+  authorKind: text("author_kind", { enum: ["student", "guest"] })
+    .notNull()
+    .default("student"),
+  guestRole: text("guest_role").notNull().default(""),
   classCode: text("class_code").notNull().default(""),
   title: text("title").notNull(),
   body: text("body").notNull().default(""),
@@ -99,6 +118,12 @@ export const forumReplies = pgTable("forum_replies", {
     .references(() => forumTopics.id),
   studentName: text("student_name").notNull(),
   studentRa: text("student_ra").notNull().default(""),
+  // Porta do Convidado: resposta de visitante (nome + função, sem RA),
+  // mesma moderação, selo VISITANTE ao publicar e zero pontos.
+  authorKind: text("author_kind", { enum: ["student", "guest"] })
+    .notNull()
+    .default("student"),
+  guestRole: text("guest_role").notNull().default(""),
   classCode: text("class_code").notNull().default(""),
   body: text("body").notNull(),
   kind: text("kind", { enum: ["student", "sphinx"] }).notNull().default("student"),

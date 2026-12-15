@@ -127,16 +127,28 @@ function formatDate(iso: string): string {
 const SESSION_KEY = "esfinge-visita-v1";
 const PAGE_IDS: Page[] = ["portal", "sala", "mural", "perguntar", "skepsis", "biblioteca", "professor", "sugestoes", "forum", "moderacao"];
 
+/* As DUAS PORTAS da identificação (Porta do Convidado, 15/12/2026):
+   o aluno entra com nome completo + RA, participa de tudo e pontua;
+   o visitante entra com nome completo + função (professor, coordenação
+   ou convidado), SEM RA — vê todas as páginas e participa de Perguntar
+   à Esfinge, Fala viajante e Fórum, sempre com o selo de visitante e
+   sem pontuar. A sessão guarda o tipo e a função junto do nome. */
+type AuthorKind = "student" | "guest";
+const GUEST_ROLES = ["Professor(a)", "Coordenação", "Convidado(a)"] as const;
+type GuestRole = (typeof GUEST_ROLES)[number];
+
 type SavedVisit = {
   studentName: string;
   studentRa: string;
+  authorKind: AuthorKind;
+  guestRole: string;
   identified: boolean;
   chosenMaster: string | null;
   page: Page;
 };
 
 function loadVisit(): SavedVisit {
-  const fallback: SavedVisit = { studentName: "", studentRa: "", identified: false, chosenMaster: null, page: "portal" };
+  const fallback: SavedVisit = { studentName: "", studentRa: "", authorKind: "student", guestRole: "", identified: false, chosenMaster: null, page: "portal" };
   try {
     const raw = window.sessionStorage.getItem(SESSION_KEY);
     if (!raw) return fallback;
@@ -157,6 +169,8 @@ function loadVisit(): SavedVisit {
     return {
       studentName: typeof parsed.studentName === "string" ? parsed.studentName : "",
       studentRa: typeof parsed.studentRa === "string" ? parsed.studentRa : "",
+      authorKind: parsed.authorKind === "guest" ? "guest" : "student",
+      guestRole: typeof parsed.guestRole === "string" ? parsed.guestRole : "",
       identified,
       chosenMaster,
       page,
@@ -180,6 +194,8 @@ export function App() {
   const [page, setPage] = useState<Page>(initialVisit.page);
   const [studentName, setStudentName] = useState(initialVisit.studentName);
   const [studentRa, setStudentRa] = useState(initialVisit.studentRa);
+  const [authorKind, setAuthorKind] = useState<AuthorKind>(initialVisit.authorKind);
+  const [guestRole, setGuestRole] = useState(initialVisit.guestRole);
   const [identified, setIdentified] = useState(initialVisit.identified);
   const [chosenMaster, setChosenMaster] = useState<string | null>(initialVisit.chosenMaster);
   const [lockedHint, setLockedHint] = useState(false);
@@ -206,12 +222,12 @@ export function App() {
     try {
       window.sessionStorage.setItem(
         SESSION_KEY,
-        JSON.stringify({ studentName, studentRa, identified, chosenMaster, page }),
+        JSON.stringify({ studentName, studentRa, authorKind, guestRole, identified, chosenMaster, page }),
       );
     } catch {
       // Sessão indisponível (modo privado etc.): a página segue funcionando, só sem memória da visita.
     }
-  }, [studentName, studentRa, identified, chosenMaster, page]);
+  }, [studentName, studentRa, authorKind, guestRole, identified, chosenMaster, page]);
   // A fila de moderação (que traz o RA para conferência) só é buscada quando
   // o professor abre a página Moderação — nunca no carregamento da página.
 
@@ -252,6 +268,21 @@ export function App() {
   function identify(name: string, ra: string) {
     setStudentName(name);
     setStudentRa(ra);
+    setAuthorKind("student");
+    setGuestRole("");
+    setIdentified(true);
+    setLockedHint(false);
+    setPage("sala");
+    scrollTop();
+  }
+
+  function identifyGuest(name: string, role: string) {
+    // Porta do Convidado: nome + função, sem RA. O visitante vê tudo e
+    // participa das conversas — com o selo dele e sem pontuar.
+    setStudentName(name);
+    setStudentRa("");
+    setAuthorKind("guest");
+    setGuestRole(role);
     setIdentified(true);
     setLockedHint(false);
     setPage("sala");
@@ -341,9 +372,12 @@ export function App() {
               unlocked={unlocked}
               identified={identified}
               studentName={studentName}
+              authorKind={authorKind}
+              guestRole={guestRole}
               chosenMaster={chosenMaster}
               lockedHint={lockedHint && !identified}
               onIdentify={identify}
+              onIdentifyGuest={identifyGuest}
               onEnterSala={() => goToPage("sala")}
               onChooseMaster={chooseMaster}
               onGoMural={() => goToPage("mural")}
@@ -359,6 +393,8 @@ export function App() {
               unlocked={unlocked}
               identified={identified}
               studentName={studentName}
+              authorKind={authorKind}
+              guestRole={guestRole}
               chosenMaster={chosenMaster}
               lockedHint={lockedHint}
               onChooseMaster={chooseMaster}
@@ -379,7 +415,7 @@ export function App() {
         {page === "perguntar" && unlocked && (
           <>
             <PageHeading num={4} title="Perguntar à Esfinge" />
-            <AskForm initialName={studentName} initialRa={studentRa} onSent={() => goToPage("mural")} />
+            <AskForm initialName={studentName} initialRa={studentRa} authorKind={authorKind} guestRole={guestRole} onSent={() => goToPage("mural")} />
             <PageTurner page={page} unlocked={unlocked} masterAccent={masterTheme?.accent} onNavigate={goToPage} />
           </>
         )}
@@ -407,13 +443,13 @@ export function App() {
         )}
         {page === "sugestoes" && unlocked && (
           <>
-            <SugestoesSection initialName={studentName} initialRa={studentRa} />
+            <SugestoesSection initialName={studentName} initialRa={studentRa} authorKind={authorKind} guestRole={guestRole} />
             <PageTurner page={page} unlocked={unlocked} masterAccent={masterTheme?.accent} onNavigate={goToPage} />
           </>
         )}
         {page === "forum" && unlocked && (
           <>
-            <ForumSection studentName={studentName} studentRa={studentRa} />
+            <ForumSection studentName={studentName} studentRa={studentRa} authorKind={authorKind} guestRole={guestRole} />
             <PageTurner page={page} unlocked={unlocked} masterAccent={masterTheme?.accent} onNavigate={goToPage} />
           </>
         )}
@@ -635,9 +671,12 @@ function Hero({
   unlocked,
   identified,
   studentName,
+  authorKind,
+  guestRole,
   chosenMaster,
   lockedHint,
   onIdentify,
+  onIdentifyGuest,
   onEnterSala,
   onChooseMaster,
   onGoMural,
@@ -646,9 +685,12 @@ function Hero({
   unlocked: boolean;
   identified: boolean;
   studentName: string;
+  authorKind: AuthorKind;
+  guestRole: string;
   chosenMaster: string | null;
   lockedHint: boolean;
   onIdentify: (name: string, ra: string) => void;
+  onIdentifyGuest: (name: string, role: string) => void;
   onEnterSala: () => void;
   onChooseMaster: (name: string) => void;
   onGoMural: () => void;
@@ -656,11 +698,19 @@ function Hero({
 }) {
   const [idName, setIdName] = useState("");
   const [idRa, setIdRa] = useState("");
+  const [idDoor, setIdDoor] = useState<AuthorKind>("student");
+  const [idRole, setIdRole] = useState("");
   const [idError, setIdError] = useState("");
 
   function handleIdentify(event: FormEvent) {
     event.preventDefault();
-    if (!idName.trim()) return setIdError("Me conta o seu nome completo — é só ele e o RA, prometo.");
+    if (!idName.trim()) return setIdError("Me conta o seu nome completo — é ele que abre qualquer uma das duas portas.");
+    if (idDoor === "guest") {
+      if (!idRole) return setIdError("Diz a sua função — professor(a), coordenação ou convidado(a) — para a porta do visitante abrir.");
+      setIdError("");
+      onIdentifyGuest(idName.trim(), idRole);
+      return;
+    }
     if (!idRa.trim()) return setIdError("Falta o seu RA (registro acadêmico) — é ele que abre a porta com o seu nome.");
     setIdError("");
     onIdentify(idName.trim(), idRa.trim());
@@ -678,7 +728,8 @@ function Hero({
       {lockedHint && (
         <p role="alert" className="mb-3 rounded-xl bg-red-50 px-4 py-3 text-sm font-semibold text-red-800 dark:bg-red-950/40 dark:text-red-200">
           🔒 As próximas páginas ainda estão trancadas: esta é a Página 1 e a Esfinge ainda não sabe quem és tu.
-          Responde ao enigma aqui embaixo — só nome completo e RA — para virar a página.
+          Responde ao enigma aqui embaixo — nome completo e RA, ou nome e função pela porta do visitante — para
+          virar a página.
         </p>
       )}
       <div className="portal-in relative overflow-hidden rounded-[28px] bg-[#150826] text-white shadow-2xl ring-2 ring-[#e8c766]/70">
@@ -723,28 +774,73 @@ function Hero({
           <div className="relative mt-4 rounded-2xl rounded-tl-sm bg-white p-3.5 text-[#221c33] shadow-md sm:p-4">
             <p className="leading-snug sm:leading-relaxed sm:text-lg">
               <strong>Alto lá, viajante! 🐾 Eu sou a Esfinge</strong>, guardiã desta página. Minha pergunta é a
-              mais antiga da Psicologia: <strong>quem és tu?</strong> Responde com{" "}
-              <strong>só o seu nome completo e o seu RA</strong> — sem senha, sem cadastro — e eu te levo à{" "}
-              <strong>Sala dos Mestres</strong>, onde Freud, Jung e Lacan te esperam. Sem responder ao enigma…
-              ninguém passa!
+              mais antiga da Psicologia: <strong>quem és tu?</strong> Se és aluno, responde com{" "}
+              <strong>o seu nome completo e o seu RA</strong>; se és professor, da coordenação ou um convidado,
+              entra pela <strong>porta do visitante</strong>, com nome e função — sem senha, sem cadastro — e eu
+              te levo à <strong>Sala dos Mestres</strong>, onde Freud, Jung e Lacan te esperam. Sem responder ao
+              enigma… ninguém passa!
             </p>
           </div>
 
           {/* Identificação leve: só nome completo + RA */}
           <div id="identificacao" className="mt-4 scroll-mt-24 rounded-2xl bg-white/10 p-4 ring-1 ring-white/20">
             {identified ? (
-              <p role="status" className="text-sm leading-relaxed sm:text-base">
-                ✅ <strong>A Esfinge aceitou a sua resposta, {studentName}.</strong> Sua identificação (nome + RA)
-                vale para esta visita — e o seu RA <strong>nunca</strong> aparece no mural: ele fica guardado só
-                para a conferência do Prof. Bene. Agora escolha um mestre para abrir o portal.
-              </p>
+              authorKind === "guest" ? (
+                <p role="status" className="text-sm leading-relaxed sm:text-base">
+                  ✅ <strong>A Esfinge aceitou a sua resposta, {studentName}.</strong> Você entrou como{" "}
+                  <strong>visitante{guestRole ? ` — ${guestRole}` : ""}</strong>: vê todas as páginas e participa
+                  das conversas (perguntas, sugestões e o Fórum) com o seu selo de visitante, sem pontuar — o
+                  ranking é dos alunos. Agora escolha um mestre para abrir o portal.
+                </p>
+              ) : (
+                <p role="status" className="text-sm leading-relaxed sm:text-base">
+                  ✅ <strong>A Esfinge aceitou a sua resposta, {studentName}.</strong> Sua identificação (nome + RA)
+                  vale para esta visita — e o seu RA <strong>nunca</strong> aparece no mural: ele fica guardado só
+                  para a conferência do Prof. Bene. Agora escolha um mestre para abrir o portal.
+                </p>
+              )
             ) : (
               <form onSubmit={handleIdentify}>
                 <p className="text-sm font-bold uppercase tracking-wide text-[#e8c766]">
                   Passo 1 · O enigma da Esfinge: quem és tu?
                 </p>
-                {/* Nome e RA lado a lado também no celular: os dois campos
-                    do enigma cabem na primeira tela, sem rolar. */}
+                {/* As DUAS PORTAS: aluno (nome + RA) ou visitante (nome +
+                    função). Quem escolhe a porta diz como participa: o
+                    aluno pontua; o visitante conversa, sem pontuar. */}
+                <div className="mt-3 grid grid-cols-2 gap-2" role="group" aria-label="Escolha a sua porta de entrada">
+                  <button
+                    type="button"
+                    aria-pressed={idDoor === "student"}
+                    onClick={() => {
+                      setIdDoor("student");
+                      setIdError("");
+                    }}
+                    className={`rounded-full px-4 py-2 text-sm font-bold ring-2 transition-colors ${
+                      idDoor === "student"
+                        ? "bg-[#e8c766] text-[#2a1a05] ring-[#e8c766]"
+                        : "bg-white/10 text-white ring-white/25 hover:bg-white/20"
+                    }`}
+                  >
+                    🎓 Sou aluno
+                  </button>
+                  <button
+                    type="button"
+                    aria-pressed={idDoor === "guest"}
+                    onClick={() => {
+                      setIdDoor("guest");
+                      setIdError("");
+                    }}
+                    className={`rounded-full px-4 py-2 text-sm font-bold ring-2 transition-colors ${
+                      idDoor === "guest"
+                        ? "bg-[#e8c766] text-[#2a1a05] ring-[#e8c766]"
+                        : "bg-white/10 text-white ring-white/25 hover:bg-white/20"
+                    }`}
+                  >
+                    👋 Sou visitante
+                  </button>
+                </div>
+                {/* Nome e RA (ou função) lado a lado também no celular: os
+                    dois campos do enigma cabem na primeira tela, sem rolar. */}
                 <div className="mt-3 grid grid-cols-2 gap-3">
                   <div>
                     <label htmlFor="id-nome" className="text-sm font-semibold">
@@ -760,20 +856,41 @@ function Hero({
                       className="mt-1 w-full rounded-xl border border-white/30 bg-white px-3 py-2.5 text-[#221c33]"
                     />
                   </div>
-                  <div>
-                    <label htmlFor="id-ra" className="text-sm font-semibold">
-                      RA (registro acadêmico)
-                    </label>
-                    <input
-                      {...FIELDS.submitQuestion.studentRa}
-                      id="id-ra"
-                      value={idRa}
-                      onChange={(event) => setIdRa(event.target.value)}
-                      placeholder="Seu número de RA"
-                      inputMode="numeric"
-                      className="mt-1 w-full rounded-xl border border-white/30 bg-white px-3 py-2.5 text-[#221c33]"
-                    />
-                  </div>
+                  {idDoor === "student" ? (
+                    <div>
+                      <label htmlFor="id-ra" className="text-sm font-semibold">
+                        RA (registro acadêmico)
+                      </label>
+                      <input
+                        {...FIELDS.submitQuestion.studentRa}
+                        id="id-ra"
+                        value={idRa}
+                        onChange={(event) => setIdRa(event.target.value)}
+                        placeholder="Seu número de RA"
+                        inputMode="numeric"
+                        className="mt-1 w-full rounded-xl border border-white/30 bg-white px-3 py-2.5 text-[#221c33]"
+                      />
+                    </div>
+                  ) : (
+                    <div>
+                      <label htmlFor="id-funcao" className="text-sm font-semibold">
+                        Sua função
+                      </label>
+                      <select
+                        id="id-funcao"
+                        value={idRole}
+                        onChange={(event) => setIdRole(event.target.value)}
+                        className="mt-1 w-full rounded-xl border border-white/30 bg-white px-3 py-2.5 text-[#221c33]"
+                      >
+                        <option value="">Escolha…</option>
+                        {GUEST_ROLES.map((role) => (
+                          <option key={role} value={role}>
+                            {role}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  )}
                 </div>
                 {idError && (
                   <p role="alert" className="mt-3 text-sm font-semibold text-[#fecaca]">
@@ -786,11 +903,20 @@ function Hero({
                 >
                   Responder à Esfinge e entrar →
                 </button>
-                <p className="mt-3 text-xs leading-relaxed text-[#d9d2f5]">
-                  Só isso — sem senha e sem cadastro. O RA é dado de identificação: ele <strong>nunca</strong>{" "}
-                  aparece no mural nem junto às perguntas publicadas (lá vai só o seu nome); fica guardado apenas
-                  para o Prof. Bene conferir na moderação, com a lista oficial da turma.
-                </p>
+                {idDoor === "student" ? (
+                  <p className="mt-3 text-xs leading-relaxed text-[#d9d2f5]">
+                    Só isso — sem senha e sem cadastro. O RA é dado de identificação: ele <strong>nunca</strong>{" "}
+                    aparece no mural nem junto às perguntas publicadas (lá vai só o seu nome); fica guardado apenas
+                    para o Prof. Bene conferir na moderação, com a lista oficial da turma.
+                  </p>
+                ) : (
+                  <p className="mt-3 text-xs leading-relaxed text-[#d9d2f5]">
+                    Visitante não precisa de RA: você vê <strong>todas</strong> as páginas e pode participar das
+                    conversas — Perguntar à Esfinge, Fala viajante e o Fórum — sempre com o selo{" "}
+                    <strong>VISITANTE</strong> ao lado do seu nome e da sua função, e <strong>sem pontuar</strong>:
+                    o ranking e as notas são dos alunos da turma.
+                  </p>
+                )}
               </form>
             )}
           </div>
@@ -849,7 +975,7 @@ function Hero({
           {/* Jornada em 3 passos */}
           <ol className="mt-6 grid gap-2 text-sm sm:grid-cols-3">
             <li className={`rounded-xl px-3.5 py-2.5 font-semibold ${identified ? "bg-[#22c55e]/25 text-[#bbf7d0]" : "bg-white/10 text-white"}`}>
-              1 · O enigma da Esfinge (nome + RA) {identified ? "✓" : "— você está aqui"}
+              1 · O enigma da Esfinge (aluno: nome + RA · visitante: nome + função) {identified ? "✓" : "— você está aqui"}
             </li>
             <li className={`rounded-xl px-3.5 py-2.5 font-semibold ${chosenMaster ? "bg-[#22c55e]/25 text-[#bbf7d0]" : identified ? "bg-white/10 text-white" : "bg-white/5 text-[#b7a8e8]"}`}>
               2 · Sala dos Mestres {chosenMaster ? "✓" : identified ? "— escolha um mestre" : "🔒"}
@@ -981,8 +1107,14 @@ function AnsweredCard({ question }: { question: Question }) {
   return (
     <article className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5 shadow-sm">
       <div className="flex flex-wrap items-center gap-2 text-xs text-[var(--dim)]">
-        {/* No mural público aparece só o nome — o RA nunca é exibido aqui. */}
+        {/* No mural público aparece só o nome — o RA nunca é exibido aqui.
+            Pergunta de visitante ganha o selo e a função ao lado do nome. */}
         <span className="font-medium text-[var(--text)]">{question.studentName}</span>
+        {question.authorKind === "guest" && (
+          <span className="rounded-full bg-[var(--gold-bg)] px-2.5 py-0.5 font-bold text-[var(--gold)]">
+            Visitante{question.guestRole ? ` · ${question.guestRole}` : ""}
+          </span>
+        )}
         {question.topic && (
           <span className="rounded-full bg-[var(--surface-alt)] px-2.5 py-0.5 font-medium text-[var(--accent)]">
             {question.topic}
@@ -1011,10 +1143,14 @@ function AnsweredCard({ question }: { question: Question }) {
 function AskForm({
   initialName,
   initialRa,
+  authorKind,
+  guestRole,
   onSent,
 }: {
   initialName: string;
   initialRa: string;
+  authorKind: AuthorKind;
+  guestRole: string;
   onSent: () => void;
 }) {
   const queryClient = useQueryClient();
@@ -1031,7 +1167,9 @@ function AskForm({
     mutationFn: async () =>
       await api.submitQuestion({
         studentName: name.trim(),
-        studentRa: initialRa.trim(),
+        studentRa: authorKind === "guest" ? "" : initialRa.trim(),
+        authorKind,
+        guestRole: authorKind === "guest" ? (guestRole as GuestRole) : undefined,
         topic: topic.trim(),
         body: body.trim(),
       }),
@@ -1049,7 +1187,10 @@ function AskForm({
     event.preventDefault();
     setError("");
     if (!name.trim()) return setError("Escreva o seu nome completo — a Esfinge quer saber quem está falando com ela.");
-    if (!initialRa.trim()) return setError("Sua identificação (nome + RA) se perdeu — volte ao portal e entre de novo.");
+    if (authorKind === "student" && !initialRa.trim())
+      return setError("Sua identificação (nome + RA) se perdeu — volte ao portal e entre de novo.");
+    if (authorKind === "guest" && !guestRole)
+      return setError("Sua identificação de visitante se perdeu — volte ao portal e entre de novo pela porta do visitante.");
     if (body.trim().length < 3) return setError("Escreva a sua dúvida com um pouquinho mais de detalhe.");
     submit.mutate();
   }
@@ -1091,10 +1232,18 @@ function AskForm({
             placeholder="Seu nome e sobrenome"
             className="mt-1 w-full rounded-xl border border-[var(--border)] bg-[var(--bg)] px-3 py-2.5"
           />
-          <p className="mt-2 text-xs leading-relaxed text-[var(--dim)]">
-            Você se identificou com nome + RA na entrada. O RA acompanha a sua pergunta apenas para a conferência
-            do Prof. Bene na moderação — ele <strong>nunca</strong> aparece no mural; lá, só o seu nome.
-          </p>
+          {authorKind === "guest" ? (
+            <p className="mt-2 text-xs leading-relaxed text-[var(--dim)]">
+              Você entrou como <strong>visitante{guestRole ? ` (${guestRole})` : ""}</strong>. A sua pergunta chega
+              à moderação com o selo CONVIDADO e, quando a resposta for publicada, o mural mostra o selo{" "}
+              <strong>Visitante</strong> ao lado do seu nome e da sua função.
+            </p>
+          ) : (
+            <p className="mt-2 text-xs leading-relaxed text-[var(--dim)]">
+              Você se identificou com nome + RA na entrada. O RA acompanha a sua pergunta apenas para a conferência
+              do Prof. Bene na moderação — ele <strong>nunca</strong> aparece no mural; lá, só o seu nome.
+            </p>
+          )}
         </div>
         <div className="mt-4">
           <label htmlFor="tema" className="text-sm font-medium">
@@ -1201,6 +1350,8 @@ function SalaDosMestres({
   unlocked,
   identified,
   studentName,
+  authorKind,
+  guestRole,
   chosenMaster,
   lockedHint,
   onChooseMaster,
@@ -1210,6 +1361,8 @@ function SalaDosMestres({
   unlocked: boolean;
   identified: boolean;
   studentName: string;
+  authorKind: AuthorKind;
+  guestRole: string;
   chosenMaster: string | null;
   lockedHint: boolean;
   onChooseMaster: (name: string) => void;
@@ -1228,14 +1381,24 @@ function SalaDosMestres({
         <p className="mt-2 leading-relaxed text-[var(--dim)]">
           {identified ? (
             <>
-              <strong>Oi, {firstName}!</strong> Sua identificação (nome completo + RA) abriu a porta e você caiu
-              aqui — é a regra da casa do Prof. Bene: <strong>sem passar pela Sala, não entra</strong>.{" "}
+              <strong>Oi, {firstName}!</strong>{" "}
+              {authorKind === "guest" ? (
+                <>
+                  Você entrou pela porta do visitante{guestRole ? ` (${guestRole})` : ""} e caiu aqui — é a regra
+                  da casa do Prof. Bene: <strong>sem passar pela Sala, não entra</strong>.{" "}
+                </>
+              ) : (
+                <>
+                  Sua identificação (nome completo + RA) abriu a porta e você caiu aqui — é a regra da casa do
+                  Prof. Bene: <strong>sem passar pela Sala, não entra</strong>.{" "}
+                </>
+              )}
             </>
           ) : (
             <>
               Quem vira a Página 1 cai aqui — é a regra da casa do Prof. Bene:{" "}
               <strong>sem passar pela Sala, não entra</strong>. Antes, na Página 1 · Portal da Esfinge,
-              identifique-se com nome completo e RA.{" "}
+              identifique-se — aluno com nome completo e RA; visitante com nome e função.{" "}
             </>
           )}
           Três mestres recebem você para estudar os fundamentos da psique, cada um do seu jeito. Escolha um deles
@@ -1247,7 +1410,7 @@ function SalaDosMestres({
         {lockedHint && !unlocked && (
           <p role="alert" className="mt-4 rounded-xl bg-red-50 px-4 py-3 text-sm font-semibold text-red-800 dark:bg-red-950/40 dark:text-red-200">
             {!identified
-              ? "🔒 Calma, aventureiro: as próximas páginas ainda estão trancadas. Primeiro volte à Página 1 · Portal da Esfinge e identifique-se (só nome completo e RA); depois escolha um mestre aqui."
+              ? "🔒 Calma, aventureiro: as próximas páginas ainda estão trancadas. Primeiro volte à Página 1 · Portal da Esfinge e identifique-se (aluno: nome completo e RA; visitante: nome e função); depois escolha um mestre aqui."
               : "🔒 Calma, aventureiro: falta um toque — escolha um mestre aqui embaixo para abrir as próximas páginas."}
           </p>
         )}
@@ -1957,7 +2120,17 @@ function MasterGate({
    Moderação, que só o professor abre. A página diz isso com todas as
    letras, antes e depois do envio. */
 
-function SugestoesSection({ initialName, initialRa }: { initialName: string; initialRa: string }) {
+function SugestoesSection({
+  initialName,
+  initialRa,
+  authorKind,
+  guestRole,
+}: {
+  initialName: string;
+  initialRa: string;
+  authorKind: AuthorKind;
+  guestRole: string;
+}) {
   const queryClient = useQueryClient();
   const [name, setName] = useState(initialName);
   const [email, setEmail] = useState("");
@@ -1969,7 +2142,9 @@ function SugestoesSection({ initialName, initialRa }: { initialName: string; ini
     mutationFn: async () =>
       await api.submitSuggestion({
         studentName: name.trim(),
-        studentRa: initialRa.trim(),
+        studentRa: authorKind === "guest" ? "" : initialRa.trim(),
+        authorKind,
+        guestRole: authorKind === "guest" ? (guestRole as GuestRole) : undefined,
         studentEmail: email.trim(),
         body: body.trim(),
       }),
@@ -1985,7 +2160,10 @@ function SugestoesSection({ initialName, initialRa }: { initialName: string; ini
     event.preventDefault();
     setError("");
     if (!name.trim()) return setError("Escreva o seu nome completo — o Prof. Bene quer saber quem está falando com ele.");
-    if (!initialRa.trim()) return setError("Sua identificação (nome + RA) se perdeu — volte ao portal e entre de novo.");
+    if (authorKind === "student" && !initialRa.trim())
+      return setError("Sua identificação (nome + RA) se perdeu — volte ao portal e entre de novo.");
+    if (authorKind === "guest" && !guestRole)
+      return setError("Sua identificação de visitante se perdeu — volte ao portal e entre de novo pela porta do visitante.");
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim()))
       return setError("Escreva um e-mail válido — é para ele que vai a devolutiva do Prof. Bene. Pode ser o institucional ou o seu particular.");
     if (body.trim().length < 3) return setError("Escreva a sua sugestão ou crítica com um pouquinho mais de detalhe.");
@@ -2056,10 +2234,18 @@ function SugestoesSection({ initialName, initialRa }: { initialName: string; ini
               placeholder="Seu nome e sobrenome"
               className="mt-1 w-full rounded-xl border border-[var(--border)] bg-[var(--bg)] px-3 py-2.5"
             />
-            <p className="mt-2 text-xs leading-relaxed text-[var(--dim)]">
-              O seu nome e o seu RA acompanham a sugestão apenas para o Prof. Bene saber quem falou — eles ficam
-              na área privada dele e <strong>nunca</strong> são publicados.
-            </p>
+            {authorKind === "guest" ? (
+              <p className="mt-2 text-xs leading-relaxed text-[var(--dim)]">
+                Você entrou como <strong>visitante{guestRole ? ` (${guestRole})` : ""}</strong>: o seu nome e a sua
+                função acompanham a sugestão apenas para o Prof. Bene saber quem falou — eles ficam na área privada
+                dele, com o selo CONVIDADO, e <strong>nunca</strong> são publicados.
+              </p>
+            ) : (
+              <p className="mt-2 text-xs leading-relaxed text-[var(--dim)]">
+                O seu nome e o seu RA acompanham a sugestão apenas para o Prof. Bene saber quem falou — eles ficam
+                na área privada dele e <strong>nunca</strong> são publicados.
+              </p>
+            )}
           </div>
           <div className="mt-4">
             <label htmlFor="sug-email" className="text-sm font-medium">
@@ -2616,6 +2802,11 @@ function SuggestionCard({ suggestion }: { suggestion: Suggestion }) {
             RA {suggestion.studentRa}
           </span>
         )}
+        {suggestion.authorKind === "guest" && (
+          <span className="rounded-full bg-[var(--accent)] px-2.5 py-0.5 font-bold text-[var(--on-accent)]">
+            CONVIDADO{suggestion.guestRole ? ` · ${suggestion.guestRole}` : ""}
+          </span>
+        )}
         <span className="ml-auto">chegou em {formatDate(suggestion.createdAt)}</span>
       </div>
       {suggestion.studentEmail && (
@@ -2776,7 +2967,17 @@ function ForumMyCycleBar({ studentName, studentRa }: { studentName: string; stud
   );
 }
 
-function ForumSection({ studentName, studentRa }: { studentName: string; studentRa: string }) {
+function ForumSection({
+  studentName,
+  studentRa,
+  authorKind,
+  guestRole,
+}: {
+  studentName: string;
+  studentRa: string;
+  authorKind: AuthorKind;
+  guestRole: string;
+}) {
   const topics = useQuery({ queryKey: ["forum-topics"], queryFn: () => api.listForumTopics({ limit: 50 }) });
   const ranking = useQuery({ queryKey: ["forum-ranking"], queryFn: () => api.getForumRanking({}) });
 
@@ -2813,9 +3014,21 @@ function ForumSection({ studentName, studentRa }: { studentName: string; student
         </div>
       </div>
 
-      {/* A barra pessoal do viajante identificado: a própria corrida
-          neste ciclo, no mesmo néon das barras da Página 5. */}
-      <ForumMyCycleBar studentName={studentName} studentRa={studentRa} />
+      {/* A barra pessoal do ALUNO identificado: a própria corrida neste
+          ciclo, no mesmo néon das barras da Página 5. Para o VISITANTE
+          não há barra — no lugar, a linha discreta da casa: ele participa
+          da conversa, sem pontuar. */}
+      {authorKind === "guest" ? (
+        <div className="mt-5 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5 shadow-sm">
+          <p className="leading-relaxed">
+            👋 Você entrou como <strong>visitante{guestRole ? ` (${guestRole})` : ""}</strong>: participa da
+            conversa, sem pontuar. O ranking e a barra do ciclo são dos alunos da turma — as tuas falas aparecem
+            com o selo <strong>VISITANTE</strong> ao lado do teu nome.
+          </p>
+        </div>
+      ) : (
+        <ForumMyCycleBar studentName={studentName} studentRa={studentRa} />
+      )}
 
       {/* Como vale a participação */}
       <div className="mt-5 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5 shadow-sm">
@@ -2901,7 +3114,7 @@ function ForumSection({ studentName, studentRa }: { studentName: string; student
       )}
 
       {/* Abrir um tópico novo */}
-      <ForumNewTopicForm studentName={studentName} studentRa={studentRa} />
+      <ForumNewTopicForm studentName={studentName} studentRa={studentRa} authorKind={authorKind} guestRole={guestRole} />
 
       {/* Os tópicos */}
       {topics.isPending && <p className="mt-6 text-[var(--dim)]">Regando o jardim…</p>}
@@ -2921,14 +3134,24 @@ function ForumSection({ studentName, studentRa }: { studentName: string; student
       )}
       <div className="mt-5 flex flex-col gap-4">
         {topics.data?.topics.map((topic) => (
-          <ForumTopicCard key={topic.id} topic={topic} studentName={studentName} studentRa={studentRa} />
+          <ForumTopicCard key={topic.id} topic={topic} studentName={studentName} studentRa={studentRa} authorKind={authorKind} guestRole={guestRole} />
         ))}
       </div>
     </section>
   );
 }
 
-function ForumNewTopicForm({ studentName, studentRa }: { studentName: string; studentRa: string }) {
+function ForumNewTopicForm({
+  studentName,
+  studentRa,
+  authorKind,
+  guestRole,
+}: {
+  studentName: string;
+  studentRa: string;
+  authorKind: AuthorKind;
+  guestRole: string;
+}) {
   const queryClient = useQueryClient();
   const [title, setTitle] = useState("");
   const [body, setBody] = useState("");
@@ -2937,7 +3160,14 @@ function ForumNewTopicForm({ studentName, studentRa }: { studentName: string; st
 
   const submit = useMutation({
     mutationFn: async () =>
-      await api.submitForumTopic({ studentName, studentRa, title: title.trim(), body: body.trim() }),
+      await api.submitForumTopic({
+        studentName,
+        studentRa: authorKind === "guest" ? "" : studentRa,
+        authorKind,
+        guestRole: authorKind === "guest" ? (guestRole as GuestRole) : undefined,
+        title: title.trim(),
+        body: body.trim(),
+      }),
     onSuccess: () => {
       setSent(true);
       setTitle("");
@@ -2960,8 +3190,20 @@ function ForumNewTopicForm({ studentName, studentRa }: { studentName: string; st
     <form onSubmit={handleSubmit} className="mt-5 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5 shadow-sm">
       <h3 className="font-[family-name:var(--font-display)] text-xl font-semibold">🌱 Abrir um tópico</h3>
       <p className="mt-1 text-sm leading-relaxed text-[var(--dim)]">
-        Participando como <strong className="text-[var(--text)]">{studentName}</strong>. O teu tópico entra na fila
-        da moderação e aparece no jardim quando o Prof. Bene liberar — aprovado, vale 10 pontos.
+        Participando como <strong className="text-[var(--text)]">{studentName}</strong>
+        {authorKind === "guest" ? (
+          <>
+            {" "}
+            — <strong>visitante{guestRole ? ` (${guestRole})` : ""}</strong>. O teu tópico entra na fila da
+            moderação e aparece no jardim, com o teu selo de visitante, quando o Prof. Bene liberar — visitantes
+            participam sem pontuar.
+          </>
+        ) : (
+          <>
+            . O teu tópico entra na fila da moderação e aparece no jardim quando o Prof. Bene liberar — aprovado,
+            vale 10 pontos.
+          </>
+        )}
       </p>
       <label htmlFor="forum-titulo" className="mt-4 block text-sm font-medium">
         Título do tópico
@@ -3011,10 +3253,14 @@ function ForumTopicCard({
   topic,
   studentName,
   studentRa,
+  authorKind,
+  guestRole,
 }: {
   topic: ForumTopic;
   studentName: string;
   studentRa: string;
+  authorKind: AuthorKind;
+  guestRole: string;
 }) {
   const isSeed = topic.kind === "seed";
   return (
@@ -3033,7 +3279,14 @@ function ForumTopicCard({
             </span>
           </>
         ) : (
-          <span className="font-medium text-[var(--text)]">{topic.studentName}</span>
+          <>
+            <span className="font-medium text-[var(--text)]">{topic.studentName}</span>
+            {topic.authorKind === "guest" && (
+              <span className="rounded-full bg-[var(--gold-bg)] px-2.5 py-0.5 font-bold text-[var(--gold)]">
+                VISITANTE{topic.guestRole ? ` · ${topic.guestRole}` : ""}
+              </span>
+            )}
+          </>
         )}
         <span className="ml-auto">{formatDate(topic.approvedAt ?? topic.createdAt)}</span>
       </div>
@@ -3050,7 +3303,7 @@ function ForumTopicCard({
         </div>
       )}
 
-      <ForumReplyForm topicId={topic.id} studentName={studentName} studentRa={studentRa} />
+      <ForumReplyForm topicId={topic.id} studentName={studentName} studentRa={studentRa} authorKind={authorKind} guestRole={guestRole} />
     </article>
   );
 }
@@ -3080,6 +3333,11 @@ function ForumReplyItem({ reply }: { reply: ForumReply }) {
     >
       <div className="flex flex-wrap items-center gap-2 text-xs text-[var(--dim)]">
         <span className="font-medium text-[var(--text)]">{reply.studentName}</span>
+        {reply.authorKind === "guest" && (
+          <span className="rounded-full bg-[var(--gold-bg)] px-2.5 py-0.5 font-bold text-[var(--gold)]">
+            VISITANTE{reply.guestRole ? ` · ${reply.guestRole}` : ""}
+          </span>
+        )}
         {reply.isGold && (
           <span className="rounded-full bg-[#e8c766] px-2.5 py-0.5 font-bold text-[#2a1a05]">
             ✦ Intervenção de Ouro
@@ -3096,10 +3354,14 @@ function ForumReplyForm({
   topicId,
   studentName,
   studentRa,
+  authorKind,
+  guestRole,
 }: {
   topicId: number;
   studentName: string;
   studentRa: string;
+  authorKind: AuthorKind;
+  guestRole: string;
 }) {
   const queryClient = useQueryClient();
   const [open, setOpen] = useState(false);
@@ -3108,7 +3370,15 @@ function ForumReplyForm({
   const [sent, setSent] = useState(false);
 
   const submit = useMutation({
-    mutationFn: async () => await api.submitForumReply({ topicId, studentName, studentRa, body: body.trim() }),
+    mutationFn: async () =>
+      await api.submitForumReply({
+        topicId,
+        studentName,
+        studentRa: authorKind === "guest" ? "" : studentRa,
+        authorKind,
+        guestRole: authorKind === "guest" ? (guestRole as GuestRole) : undefined,
+        body: body.trim(),
+      }),
     onSuccess: () => {
       setSent(true);
       setBody("");
@@ -3129,7 +3399,9 @@ function ForumReplyForm({
         </button>
         {sent && (
           <p role="status" className="mt-2 text-sm font-medium text-[var(--gold)]">
-            🌱 Resposta recebida! Ela está na fila da moderação — liberada, aparece aqui e vale 5 pontos.
+            {authorKind === "guest"
+              ? "🌱 Resposta recebida! Ela está na fila da moderação — liberada, aparece aqui com o teu selo de visitante (visitantes participam sem pontuar)."
+              : "🌱 Resposta recebida! Ela está na fila da moderação — liberada, aparece aqui e vale 5 pontos."}
           </p>
         )}
       </div>
@@ -3215,7 +3487,9 @@ function ForumModeracao() {
   const pendingTopics = pending.data?.topics ?? [];
   const pendingReplies = pending.data?.replies ?? [];
   const publishedReplies = (published.data?.topics ?? []).flatMap((t) =>
-    t.replies.filter((r) => r.kind === "student").map((r) => ({ reply: r, topicTitle: t.title })),
+    t.replies
+      .filter((r) => r.kind === "student" && r.authorKind === "student")
+      .map((r) => ({ reply: r, topicTitle: t.title })),
   );
 
   return (
@@ -3249,6 +3523,11 @@ function ForumModeracao() {
                   RA {t.studentRa} · conferir
                 </span>
               )}
+              {t.authorKind === "guest" && (
+                <span className="rounded-full bg-[var(--accent)] px-2.5 py-0.5 font-bold text-[var(--on-accent)]">
+                  CONVIDADO{t.guestRole ? ` · ${t.guestRole}` : ""}
+                </span>
+              )}
               <span className="ml-auto">chegou em {formatDate(t.createdAt)}</span>
             </div>
             <h3 className="mt-2 font-[family-name:var(--font-display)] text-lg font-semibold leading-snug">{t.title}</h3>
@@ -3260,7 +3539,7 @@ function ForumModeracao() {
                 onClick={() => run(() => api.approveForumTopic({ id: t.id }))}
                 className="rounded-full bg-[var(--accent)] px-5 py-2.5 text-sm font-medium text-[var(--on-accent)] disabled:opacity-60"
               >
-                Aprovar tópico (10 pts)
+                {t.authorKind === "guest" ? "Aprovar tópico (visitante — sem pontos)" : "Aprovar tópico (10 pts)"}
               </button>
               <button
                 type="button"
@@ -3283,6 +3562,11 @@ function ForumModeracao() {
                   RA {r.studentRa} · conferir
                 </span>
               )}
+              {r.authorKind === "guest" && (
+                <span className="rounded-full bg-[var(--accent)] px-2.5 py-0.5 font-bold text-[var(--on-accent)]">
+                  CONVIDADO{r.guestRole ? ` · ${r.guestRole}` : ""}
+                </span>
+              )}
               <span className="ml-auto">chegou em {formatDate(r.createdAt)}</span>
             </div>
             <p className="mt-2 text-sm text-[var(--dim)]">
@@ -3296,16 +3580,18 @@ function ForumModeracao() {
                 onClick={() => run(() => api.approveForumReply({ id: r.id }))}
                 className="rounded-full bg-[var(--accent)] px-5 py-2.5 text-sm font-medium text-[var(--on-accent)] disabled:opacity-60"
               >
-                Aprovar resposta (5 pts)
+                {r.authorKind === "guest" ? "Aprovar resposta (visitante — sem pontos)" : "Aprovar resposta (5 pts)"}
               </button>
-              <button
-                type="button"
-                disabled={act.isPending}
-                onClick={() => run(() => api.setReplyGold({ id: r.id, gold: !r.isGold }))}
-                className="rounded-full bg-[var(--gold-bg)] px-4 py-2.5 text-sm font-semibold text-[var(--gold)] disabled:opacity-60"
-              >
-                {r.isGold ? "✦ Ouro marcado (+10)" : "Marcar ouro (+10)"}
-              </button>
+              {r.authorKind === "student" && (
+                <button
+                  type="button"
+                  disabled={act.isPending}
+                  onClick={() => run(() => api.setReplyGold({ id: r.id, gold: !r.isGold }))}
+                  className="rounded-full bg-[var(--gold-bg)] px-4 py-2.5 text-sm font-semibold text-[var(--gold)] disabled:opacity-60"
+                >
+                  {r.isGold ? "✦ Ouro marcado (+10)" : "Marcar ouro (+10)"}
+                </button>
+              )}
               <button
                 type="button"
                 disabled={act.isPending}
@@ -3491,6 +3777,11 @@ function PendingCard({ question }: { question: PendingQuestion }) {
         {question.studentRa && (
           <span className="rounded-full bg-[var(--gold-bg)] px-2.5 py-0.5 font-semibold text-[var(--gold)]">
             RA {question.studentRa} · conferir
+          </span>
+        )}
+        {question.authorKind === "guest" && (
+          <span className="rounded-full bg-[var(--accent)] px-2.5 py-0.5 font-bold text-[var(--on-accent)]">
+            CONVIDADO{question.guestRole ? ` · ${question.guestRole}` : ""}
           </span>
         )}
         {question.topic && (

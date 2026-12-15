@@ -108,6 +108,11 @@ function ok(name: string) {
     "Fórum dos Viajantes",
     "A cada resposta, brotam novas perguntas",
     "Ranking da jornada",
+    "Sou aluno",
+    "Sou visitante",
+    "porta do visitante",
+    "participa da conversa, sem pontuar",
+    "VISITANTE",
     "Os sonhos são a estrada real para o inconsciente",
     "Missão do teu guardião",
     "Continuar",
@@ -437,6 +442,134 @@ let forumReplyId = 0;
   const after = await call("getMyForumCycle", { studentName: "Viajante Do Ciclo", studentRa: "RA-CICLO-1" });
   assert.equal(after.data.points, 0, "descartar o tópico zera a barra — bancada termina limpa");
   ok("(f4) Barra pessoal do ciclo: 0 para quem não tem itens, conta só aprovados do próprio aluno, sem devolver RA");
+}
+
+// --------------------- (g) Porta do Convidado: vê tudo, participa sem pontuar
+{
+  // As regras da porta: visitante sem função não entra; aluno sem RA, também não.
+  const semFuncao = await call("submitQuestion", {
+    studentName: "Visitante Sem Função",
+    authorKind: "guest",
+    body: "Pergunta de quem não disse a função.",
+  });
+  assert.equal(semFuncao.status, 400, "visitante sem função declarada é recusado");
+  const alunoSemRa = await call("submitQuestion", {
+    studentName: "Aluno Sem RA",
+    body: "Pergunta de aluno sem RA.",
+  });
+  assert.equal(alunoSemRa.status, 400, "aluno sem RA continua recusado — a porta do aluno não mudou");
+
+  // Pergunta de visitante (Coordenação): fila com o selo, mural com o selo.
+  const gq = await call("submitQuestion", {
+    studentName: "Coordenadora Visitante",
+    authorKind: "guest",
+    guestRole: "Coordenação",
+    topic: "A página",
+    body: "Como a página recebe quem vem conhecer o curso?",
+  });
+  assert.equal(gq.status, 200, "visitante pergunta sem RA");
+  const filaG = await call("listPending", {}, { adminKey: "chave-admin-de-teste" });
+  const naFila = filaG.data.questions.find((q: any) => q.id === gq.data.id);
+  assert.ok(naFila, "pergunta do visitante está na fila");
+  assert.equal(naFila.authorKind, "guest");
+  assert.equal(naFila.guestRole, "Coordenação", "a fila mostra a função — o selo CONVIDADO");
+  assert.equal(naFila.studentRa, "", "visitante não tem RA guardado");
+  const pubG = await call("publishAnswer", { id: gq.data.id, answer: "Resposta publicada para a visita da coordenação." }, { adminKey: "chave-admin-de-teste" });
+  assert.equal(pubG.status, 200);
+  const muralG = await call("listAnswered", {});
+  const noMural = muralG.data.questions.find((q: any) => q.id === gq.data.id);
+  assert.equal(noMural.authorKind, "guest");
+  assert.equal(noMural.guestRole, "Coordenação", "o mural público carrega o selo Visitante + função");
+  ok("(g1) Porta do Convidado: pergunta sem RA cai na fila com CONVIDADO e publica no mural com o selo Visitante");
+
+  // Sugestão privada de visitante: fila com o selo.
+  const gs = await call("submitSuggestion", {
+    studentName: "Professor Visitante",
+    authorKind: "guest",
+    guestRole: "Professor(a)",
+    studentEmail: "prof.visitante@exemplo.com",
+    body: "Sugestão de um colega que veio conhecer a página.",
+  });
+  assert.equal(gs.status, 200);
+  const listaG = await call("listSuggestions", {}, { adminKey: "chave-admin-de-teste" });
+  const sugG = listaG.data.suggestions.find((s: any) => s.id === gs.data.id);
+  assert.equal(sugG.authorKind, "guest");
+  assert.equal(sugG.guestRole, "Professor(a)");
+  assert.equal(sugG.studentRa, "");
+  const arcG = await call("archiveSuggestion", { id: gs.data.id }, { adminKey: "chave-admin-de-teste" });
+  assert.equal(arcG.status, 200);
+  ok("(g2) Sugestão de visitante chega à fila privada com o selo CONVIDADO e arquiva");
+
+  // Fórum: tópico e resposta de visitante — mesma moderação, selo, ZERO pontos.
+  const gt = await call("submitForumTopic", {
+    studentName: "Professor Visitante",
+    authorKind: "guest",
+    guestRole: "Professor(a)",
+    title: "Um olhar de fora sobre o senso comum",
+    body: "Tópico aberto por um visitante para conversar com a turma.",
+  });
+  assert.equal(gt.status, 200);
+  const filaF = await call("listForumPending", {}, { adminKey: "chave-admin-de-teste" });
+  const topFila = filaF.data.topics.find((t: any) => t.id === gt.data.id);
+  assert.equal(topFila.authorKind, "guest");
+  assert.equal(topFila.guestRole, "Professor(a)", "a fila do fórum mostra o selo CONVIDADO do tópico");
+  assert.equal(topFila.studentRa, "");
+  const apTop = await call("approveForumTopic", { id: gt.data.id }, { adminKey: "chave-admin-de-teste" });
+  assert.equal(apTop.status, 200);
+
+  const gr = await call("submitForumReply", {
+    topicId: gt.data.id,
+    studentName: "Coordenadora Visitante",
+    authorKind: "guest",
+    guestRole: "Coordenação",
+    body: "Resposta de visitante dentro do tópico do colega.",
+  });
+  assert.equal(gr.status, 200);
+  const filaR = await call("listForumPending", {}, { adminKey: "chave-admin-de-teste" });
+  const repFila = filaR.data.replies.find((r: any) => r.id === gr.data.id);
+  assert.equal(repFila.authorKind, "guest");
+  assert.equal(repFila.guestRole, "Coordenação");
+  const apRep = await call("approveForumReply", { id: gr.data.id }, { adminKey: "chave-admin-de-teste" });
+  assert.equal(apRep.status, 200);
+  const goldGuest = await call("setReplyGold", { id: gr.data.id, gold: true }, { adminKey: "chave-admin-de-teste" });
+  assert.equal(goldGuest.status, 400, "resposta de visitante NÃO recebe Intervenção de Ouro");
+
+  const visivel = await call("listForumTopics", {});
+  const topVis = visivel.data.topics.find((t: any) => t.id === gt.data.id);
+  assert.equal(topVis.authorKind, "guest");
+  assert.equal(topVis.guestRole, "Professor(a)", "tópico publicado carrega o selo VISITANTE + função");
+  assert.equal(topVis.replies.length, 1);
+  assert.equal(topVis.replies[0].authorKind, "guest");
+  assert.equal(topVis.replies[0].guestRole, "Coordenação");
+
+  const rankingG = await call("getForumRanking", {});
+  assert.ok(!rankingG.data.ranking.some((r: any) => r.name.includes("Visitante")), "visitante NÃO entra no ranking");
+  const reportG = await call("getForumReport", {}, { adminKey: "chave-admin-de-teste" });
+  assert.ok(!reportG.data.students.some((s: any) => s.name.includes("Visitante")), "visitante NÃO entra no relatório de pontos");
+
+  // E o aluno, no mesmo jardim, segue pontuando como sempre.
+  const st = await call("submitForumTopic", {
+    studentName: "Aluna Que Pontua",
+    studentRa: "RA-PONTUA-1",
+    title: "Tópico de aluna, para conferir os pontos",
+    body: "A aluna abre o tópico; o visitante, não pontua — ela, sim.",
+  });
+  assert.equal(st.status, 200);
+  const apSt = await call("approveForumTopic", { id: st.data.id }, { adminKey: "chave-admin-de-teste" });
+  assert.equal(apSt.status, 200);
+  const rankingSt = await call("getForumRanking", {});
+  assert.equal(rankingSt.data.ranking.length, 1, "só a aluna está no ranking");
+  assert.equal(rankingSt.data.ranking[0].name, "Aluna Que Pontua");
+  assert.equal(rankingSt.data.ranking[0].points, 10);
+
+  // Limpeza da bancada: derruba as duas discussões e confere o jardim vazio.
+  await call("dismissForumTopic", { id: gt.data.id }, { adminKey: "chave-admin-de-teste" });
+  await call("dismissForumTopic", { id: st.data.id }, { adminKey: "chave-admin-de-teste" });
+  const vazio = await call("listForumTopics", {});
+  assert.deepEqual(vazio.data, { topics: [] });
+  const rankingVazio = await call("getForumRanking", {});
+  assert.deepEqual(rankingVazio.data, { ranking: [] });
+  ok("(g3) Fórum do visitante: mesma moderação, selo VISITANTE ao publicar, 0 pontos no ranking/relatório — e o aluno segue pontuando");
 }
 
 // ------------------------------------------------- trava anti-força-bruta
