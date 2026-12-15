@@ -1,0 +1,43 @@
+# Blueprint do Render — esfinge-pagina-de-duvidas
+# Plano FREE (US$ 0). NÃO inclua banco do Render: o Postgres grátis do
+# Render expira em 30 dias e apaga os dados. O banco é o Neon (DATABASE_URL).
+#
+# Os valores REAIS vivem no painel do Render. NENHUMA variável sensível usa
+# generateValue — uma ressincronização deste Blueprint NÃO pode regenerar
+# nem sobrescrever segredos já definidos (em especial a senha do Mestre,
+# que só o professor conhece).
+
+services:
+  - type: web
+    name: esfinge-pagina-de-duvidas
+    runtime: node
+    plan: free
+    # --include=dev porque o Render roda o build com NODE_ENV=production,
+    # e sem isso o npm pularia as devDependencies (typescript, vite) e o
+    # build falharia.
+    buildCommand: npm ci --include=dev && npm run build
+    startCommand: npm start
+    healthCheckPath: /health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      # Banco de dados Neon (grátis, permanente) — colar a connection string no painel do Render
+      - key: DATABASE_URL
+        sync: false
+      # Porta do Mestre: e-mail de entrada do Prof. Bene (o mesmo da arena)
+      - key: MASTER_EMAIL
+        value: Mestre@Bene.phi
+      # Porta do Mestre: senha definida PELO PROFESSOR no painel.
+      # sync: false: o Blueprint nunca toca neste valor.
+      - key: MASTER_PASSWORD
+        sync: false
+      # Assinatura do cookie de sessão do Mestre — gerado e colado por ele no painel.
+      - key: SESSION_SECRET
+        sync: false
+      # Chave da API de administração (a Iris usa para entrar na moderação
+      # quando o professor pede). O valor real vive só no painel.
+      - key: ADMIN_API_KEY
+        sync: false
+      # URL pública do aplicativo (preenchida após o primeiro deploy)
+      - key: APP_URL
+        sync: false

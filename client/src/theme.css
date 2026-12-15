@@ -1,0 +1,193 @@
+@import url('https://fonts.googleapis.com/css2?family=Lora:ital,wght@0,400..700;1,400..700&display=swap');
+@import "tailwindcss";
+@import "tailwindcss-safe-area";
+
+@theme {
+  --text-xs: 12px;
+  --text-xs--line-height: 16px;
+  --text-sm: 14px;
+  --text-sm--line-height: 20px;
+  --text-base: 16px;
+  --text-base--line-height: 24px;
+  --text-lg: 18px;
+  --text-lg--line-height: 28px;
+  --text-xl: 20px;
+  --text-xl--line-height: 28px;
+  --text-2xl: 24px;
+  --text-2xl--line-height: 32px;
+  --text-3xl: 30px;
+  --text-3xl--line-height: 36px;
+  --text-4xl: 36px;
+  --text-4xl--line-height: 40px;
+  --font-display: "Lora", Georgia, "Times New Roman", serif;
+}
+
+:root {
+  color-scheme: light dark;
+  --bg: #faf9fc;
+  --surface: #ffffff;
+  --surface-alt: #f3f0fa;
+  --text: #221c33;
+  --dim: #6f6885;
+  --border: #e3ddf0;
+  --accent: #5b21b6;
+  --on-accent: #ffffff;
+  --gold: #b45309;
+  --gold-bg: #fdf3e3;
+  --radius: 14px;
+  --space-surface: var(--surface);
+  --space-surface-alt: var(--surface-alt);
+  --space-muted: var(--dim);
+  --space-border: var(--border);
+  --space-accent: var(--accent);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #16121f;
+    --surface: #211a30;
+    --surface-alt: #2a2140;
+    --text: #f1edfa;
+    --dim: #a79ec2;
+    --border: #3a3054;
+    --accent: #a78bfa;
+    --on-accent: #221344;
+    --gold: #f0b35e;
+    --gold-bg: #3a2c14;
+  }
+}
+
+/* Phone tap targets: at least 32px tall. */
+@layer base {
+  button, [role="button"], select, summary, input:not([type="checkbox"], [type="radio"]) {
+    min-height: 2rem;
+  }
+}
+
+/* Gentle floating for the masters' portraits — welcoming, never busy.
+   Discreto: amplitude pequena e ritmo lento, para não disputar atenção. */
+@keyframes floaty {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-3px); }
+}
+.floaty {
+  animation: floaty 8s ease-in-out infinite;
+}
+.floaty-slow {
+  animation: floaty 11s ease-in-out infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .floaty, .floaty-slow { animation: none; }
+}
+
+/* Portal de abertura (estilo abertura de jogo): entrada suave + CTA que pulsa em dourado. */
+@keyframes portal-in {
+  from { opacity: 0; transform: translateY(14px) scale(0.99); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+.portal-in {
+  animation: portal-in 0.6s ease-out both;
+}
+@keyframes portal-pulse {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(232, 199, 102, 0.28); }
+  50% { box-shadow: 0 0 0 5px rgba(232, 199, 102, 0); }
+}
+.portal-pulse {
+  animation: portal-pulse 3.4s ease-in-out infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .portal-in, .portal-pulse { animation: none; }
+}
+
+/* A Esfinge brota no portal: ela se ergue diante do viajante (sobe, cresce e
+   ganha foco), pousa com um leve balanço e depois respira, imponente. */
+@keyframes sphinx-rise {
+  0% { opacity: 0; transform: translateY(64px) scale(0.86); filter: blur(6px) brightness(0.7); }
+  55% { opacity: 1; filter: blur(0) brightness(1.08); }
+  72% { transform: translateY(-8px) scale(1.015); }
+  100% { opacity: 1; transform: translateY(0) scale(1); filter: blur(0) brightness(1); }
+}
+/* Respiração da Esfinge: discreta e FINITA — depois de três ciclos ela
+   pousa e fica quieta, imponente, sem disputar atenção com a leitura. */
+@keyframes sphinx-breathe {
+  0%, 100% { transform: translateY(0) scale(1); }
+  50% { transform: translateY(-2px) scale(1.004); }
+}
+.sphinx-rise {
+  animation: sphinx-rise 1.15s cubic-bezier(0.22, 1, 0.36, 1) both,
+    sphinx-breathe 6s ease-in-out 1.3s 3;
+  transform-origin: 50% 100%;
+}
+/* Poeira dourada que se levanta quando ela brota. */
+@keyframes sphinx-dust {
+  0% { opacity: 0; transform: translateY(10px) scaleX(0.7); }
+  35% { opacity: 0.85; }
+  100% { opacity: 0; transform: translateY(-26px) scaleX(1.25); }
+}
+.sphinx-dust {
+  animation: sphinx-dust 1.6s ease-out 0.25s both;
+}
+/* Brilho que varre o portal atrás dela — sutil, quase um respiro de luz. */
+@keyframes portal-glow {
+  0%, 100% { opacity: 0.75; }
+  50% { opacity: 0.95; }
+}
+.portal-glow {
+  animation: portal-glow 5s ease-in-out infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .sphinx-rise, .sphinx-dust, .portal-glow { animation: none; }
+}
+
+/* Transição entre páginas: cada virada de página entra com um fade/slide
+   curto (~250ms) — a leitura sente a passagem sem esperar por ela. */
+@keyframes page-in {
+  from { opacity: 0; transform: translateY(10px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+.page-in {
+  animation: page-in 0.25s ease-out both;
+}
+@media (prefers-reduced-motion: reduce) {
+  .page-in { animation: none; }
+}
+
+/* O ENCONTRO com o guardião: a camada entra rápido e suave, o retrato
+   ganha destaque num pequeno salto, e o cursor da fala digitada pisca.
+   Tudo curto e finito — o rito celebra o clique, não segura o aluno. */
+@keyframes encounter-in {
+  from { opacity: 0; transform: translateY(16px) scale(0.97); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+.encounter-in {
+  animation: encounter-in 0.35s ease-out both;
+}
+@keyframes encounter-portrait {
+  0% { opacity: 0; transform: scale(0.82); }
+  60% { opacity: 1; transform: scale(1.05); }
+  100% { opacity: 1; transform: scale(1); }
+}
+.encounter-portrait {
+  animation: encounter-portrait 0.45s ease-out both;
+}
+@keyframes encounter-caret {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0; }
+}
+.encounter-caret {
+  animation: encounter-caret 0.8s step-end infinite;
+  color: var(--master-accent, var(--accent));
+}
+@media (prefers-reduced-motion: reduce) {
+  .encounter-in, .encounter-portrait, .encounter-caret { animation: none; }
+}
+
+/* Índice de páginas no celular: uma linha só, com rolagem horizontal
+   discreta (sem barra de rolagem visível). */
+.no-scrollbar {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}

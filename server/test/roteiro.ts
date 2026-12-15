@@ -1,0 +1,300 @@
+/**
+ * Roteiro de testes da Esfinge hospedada — roda o app DE VERDADE
+ * (Express + ações + migrações Drizzle) contra um Postgres REAL de
+ * bancada (binários do pacote embedded-postgres, devDependency só de
+ * teste; cluster descartável em /tmp). O alvo de produção é o Neon
+ * (Postgres real) via DATABASE_URL — mesmo motor, mesma fiação; muda
+ * só o endereço.
+ *
+ * Uso: npm test (na raiz ou em server/). Sai com código 1 se algo falhar.
+ */
+import assert from "node:assert/strict";
+import { execSync } from "node:child_process";
+import { existsSync, mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+
+process.env.MASTER_EMAIL = "Mestre@Teste.phi";
+process.env.MASTER_PASSWORD = "senha-forte-de-teste";
+process.env.ADMIN_API_KEY = "chave-admin-de-teste";
+process.env.SESSION_SECRET = "segredo-de-sessao-de-teste";
+
+// ------------------------------------------------------------ bancada
+// Postgres real, binários do pacote @embedded-postgres/linux-x64 (trazido
+// pela devDependency embedded-postgres, usada aqui só como fornecedora
+// dos binários). O cluster roda como o usuário `postgres` do sistema:
+// tentativas anteriores com pg-mem (sem getTypeParser) e com o modo
+// createPostgresUser da lib (pwfile ilegível para o initdb) falharam —
+// registrado no RELATORIO-PORTACAO.md.
+const binDir = [
+  process.env.ESFINGE_PG_BIN_DIR,
+  fileURLToPath(new URL("../node_modules/@embedded-postgres/linux-x64/native/bin", import.meta.url)),
+  fileURLToPath(new URL("../../node_modules/@embedded-postgres/linux-x64/native/bin", import.meta.url)),
+].find((d): d is string => !!d && existsSync(join(d, "initdb")));
+if (!binDir) throw new Error("Binários do Postgres de bancada não encontrados (pacote @embedded-postgres/linux-x64).");
+if (!execSync("id postgres || true").toString().includes("postgres")) {
+  execSync("useradd -m postgres || true");
+}
+const benchDir = mkdtempSync(join(tmpdir(), "esfinge-pg-"));
+execSync(`chown postgres:postgres ${benchDir}`);
+const asPg = (cmd: string) => execSync(`su postgres -c '${cmd}'`, { stdio: "pipe" });
+const benchPort = 55000 + Math.floor(Math.random() * 4000);
+asPg(`${binDir}/initdb -D ${benchDir} -U postgres --auth=trust --lc-messages=C`);
+asPg(`${binDir}/pg_ctl -D ${benchDir} -o "-p ${benchPort} -k ${tmpdir()}" -l ${benchDir}.log -w start`);
+{
+  // O pacote de binários não traz createdb/psql — o banco nasce por SQL.
+  const { Client } = await import("pg");
+  const admin = new Client({ host: "127.0.0.1", port: benchPort, user: "postgres", database: "postgres" });
+  await admin.connect();
+  await admin.query("CREATE DATABASE esfinge_test");
+  await admin.end();
+}
+process.env.DATABASE_URL = `postgresql://postgres@127.0.0.1:${benchPort}/esfinge_test`;
+console.log(`✓ bancada Postgres no ar (127.0.0.1:${benchPort}/esfinge_test)`);
+
+const { runMigrations } = await import("../src/migrate.js");
+const { createApp } = await import("../src/server.js");
+
+await runMigrations();
+console.log("✓ migrações aplicadas na bancada (questions, materials, suggestions)");
+
+const server = createApp().listen(0);
+const port = (server.address() as { port: number }).port;
+const base = `http://127.0.0.1:${port}`;
+
+// ------------------------------------------------------------ cliente HTTP
+let cookie = "";
+async function call(
+  action: string,
+  args: unknown,
+  opts: { adminKey?: string; useCookie?: boolean } = {},
+): Promise<{ status: number; data: any }> {
+  const headers: Record<string, string> = { "content-type": "application/json" };
+  if (opts.adminKey) headers["x-admin-key"] = opts.adminKey;
+  if (opts.useCookie && cookie) headers["cookie"] = cookie;
+  const res = await fetch(`${base}/api/actions`, {
+    method: "POST",
+    headers,
+    body: JSON.stringify({ action, args }),
+  });
+  return { status: res.status, data: await res.json().catch(() => null) };
+}
+
+let passed = 0;
+function ok(name: string) {
+  passed += 1;
+  console.log(`✓ ${name}`);
+}
+
+// ------------------------------------------------- (a) páginas e o rito
+{
+  const res = await fetch(`${base}/`);
+  assert.equal(res.status, 200);
+  const html = await res.text();
+  assert.match(html, /<div id="root">/);
+  const jsPath = /\/assets\/index-[^"]+\.js/.exec(html)?.[0];
+  assert.ok(jsPath, "bundle JS referenciado no HTML");
+  const js = await (await fetch(`${base}${jsPath}`)).text();
+  for (const marker of [
+    "Quem és",
+    "Sala dos Mestres",
+    "Mural de Dúvidas",
+    "Perguntar à Esfinge",
+    "SKEPSIS",
+    "Biblioteca da Esfinge",
+    "Quem é o Prof. Bene",
+    "Fala, viajante",
+    "Os sonhos são a estrada real para o inconsciente",
+    "Missão do teu guardião",
+    "Continuar",
+  ]) {
+    assert.ok(js.includes(marker), `bundle contém: ${marker}`);
+  }
+  assert.ok(!js.includes("toque em qualquer lugar para continuar"), "encontro sem dispensa por toque no fundo");
+  ok("(a) página servida com as 8 páginas do aluno, falas/missões dos mestres e o encontro que só sai no Continuar");
+}
+
+// -------------------------------------- (b) pergunta cai pendente, some do mural
+const pergunta = await call("submitQuestion", {
+  studentName: "Aluna Teste da Silva",
+  studentRa: "RA-TESTE-123",
+  classCode: "psi-2027",
+  topic: "Inconsciente",
+  body: "Esfinge, o que é o inconsciente para Freud?",
+});
+assert.equal(pergunta.status, 200);
+const questionId = pergunta.data.id as number;
+assert.ok(questionId > 0);
+{
+  const mural = await call("listAnswered", {});
+  assert.equal(mural.status, 200);
+  assert.equal(mural.data.questions.length, 0, "mural vazio enquanto pendente");
+  ok("(b) pergunta enviada cai PENDENTE e NÃO aparece no mural");
+}
+
+// ------------------------------- (c) sem Mestre: moderação recusada, sem rastro
+{
+  const access = await call("checkModerationAccess", {});
+  assert.deepEqual(access.data, { isOwner: false });
+  const protegidas: Array<[string, unknown]> = [
+    ["listPending", {}],
+    ["publishAnswer", { id: questionId, answer: "x" }],
+    ["dismissQuestion", { id: questionId }],
+    ["listSuggestions", {}],
+    ["archiveSuggestion", { id: 1 }],
+    ["addMaterial", { title: "x", url: "https://exemplo.com" }],
+    ["updateMaterial", { id: 1, title: "x", category: "consulta", url: "https://exemplo.com" }],
+    ["deleteMaterial", { id: 1 }],
+    ["getReport", {}],
+  ];
+  for (const [action, args] of protegidas) {
+    const r = await call(action, args);
+    assert.equal(r.status, 403, `${action} sem credencial → 403 (veio ${r.status})`);
+  }
+  const errada = await call("listPending", {}, { adminKey: "chave-errada" });
+  assert.equal(errada.status, 403);
+  ok("(c) sem login do Mestre: checkModerationAccess=false e as 9 ações protegidas recusam (403), inclusive com chave errada");
+}
+
+// ------------------------------------------ (d) Porta do Mestre: o ciclo todo
+{
+  const bad = await fetch(`${base}/api/auth/enter-master`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ email: "Mestre@Teste.phi", password: "senha-errada" }),
+  });
+  assert.equal(bad.status, 401, "senha errada → 401");
+
+  const login = await fetch(`${base}/api/auth/enter-master`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ email: "mestre@teste.phi", password: "senha-forte-de-teste" }),
+  });
+  assert.equal(login.status, 200, "e-mail em outra caixa + senha certa → 200");
+  const setCookie = login.headers.get("set-cookie") ?? "";
+  assert.match(setCookie, /esfinge_master_session=/);
+  assert.match(setCookie, /HttpOnly/);
+  cookie = setCookie.split(";")[0]!;
+
+  const access = await call("checkModerationAccess", {}, { useCookie: true });
+  assert.deepEqual(access.data, { isOwner: true });
+
+  const fila = await call("listPending", {}, { useCookie: true });
+  assert.equal(fila.data.questions.length, 1);
+  assert.equal(fila.data.questions[0].studentRa, "RA-TESTE-123", "RA visível só na fila");
+  assert.equal(fila.data.questions[0].classCode, "PSI-2027", "código da turma normalizado");
+
+  const pub = await call("publishAnswer", { id: questionId, answer: "Resposta da Esfinge, aprovada pelo Mestre." }, { useCookie: true });
+  assert.equal(pub.status, 200);
+
+  const mural = await call("listAnswered", {});
+  assert.equal(mural.data.questions.length, 1);
+  assert.equal(mural.data.questions[0].studentName, "Aluna Teste da Silva");
+  assert.ok(!JSON.stringify(mural.data).includes("RA-TESTE-123"), "RA fora do shape público");
+  assert.ok(!("studentRa" in mural.data.questions[0]), "sem campo studentRa no mural");
+  ok("(d1) Porta do Mestre abre (401 na errada, cookie HttpOnly na certa); publicar → mural público SEM o RA");
+
+  // Descartar
+  const q2 = await call("submitQuestion", { studentName: "Aluno Descartado", studentRa: "RA-9", body: "Pergunta duplicada, pode descartar." });
+  const dis = await call("dismissQuestion", { id: q2.data.id }, { useCookie: true });
+  assert.equal(dis.status, 200);
+  const fila2 = await call("listPending", {}, { useCookie: true });
+  assert.equal(fila2.data.questions.length, 0);
+  const mural2 = await call("listAnswered", {});
+  assert.equal(mural2.data.questions.length, 1, "descartada não entra no mural");
+  ok("(d2) descartar tira da fila e nunca publica");
+
+  // Sugestões privadas
+  const sug = await call("submitSuggestion", {
+    studentName: "Viajante Crítico",
+    studentRa: "RA-77",
+    studentEmail: "viajante@exemplo.com",
+    body: "A página podia ter um atalho para a Biblioteca.",
+  });
+  assert.equal(sug.status, 200);
+  const lista = await call("listSuggestions", {}, { useCookie: true });
+  assert.equal(lista.data.suggestions.length, 1);
+  assert.equal(lista.data.suggestions[0].studentEmail, "viajante@exemplo.com");
+  const arc = await call("archiveSuggestion", { id: sug.data.id }, { useCookie: true });
+  assert.equal(arc.status, 200);
+  const lista2 = await call("listSuggestions", {}, { useCookie: true });
+  assert.equal(lista2.data.suggestions.length, 0);
+  ok("(d3) sugestão privada chega só à fila do Mestre (com e-mail) e arquiva");
+
+  // Biblioteca: adicionar / editar / remover
+  const mat = await call("addMaterial", {
+    title: "Cronograma 2027/1",
+    description: "O mapa da jornada, semana a semana.",
+    category: "cronograma",
+    url: "https://classroom.google.com/exemplo",
+  }, { useCookie: true });
+  assert.equal(mat.status, 200);
+  const biblio = await call("listMaterials", {});
+  assert.equal(biblio.data.materials.length, 1);
+  assert.equal(biblio.data.materials[0].title, "Cronograma 2027/1");
+  const upd = await call("updateMaterial", {
+    id: mat.data.id, title: "Cronograma 2027/1 (atualizado)", description: "Versão revista.", category: "cronograma", url: "https://classroom.google.com/exemplo2",
+  }, { useCookie: true });
+  assert.equal(upd.status, 200);
+  const biblio2 = await call("listMaterials", {});
+  assert.equal(biblio2.data.materials[0].title, "Cronograma 2027/1 (atualizado)");
+  const del = await call("deleteMaterial", { id: mat.data.id }, { useCookie: true });
+  assert.equal(del.status, 200);
+  const biblio3 = await call("listMaterials", {});
+  assert.equal(biblio3.data.materials.length, 0);
+  ok("(d4) Biblioteca: adicionar, editar e remover link pela Moderação; leitura pública ok");
+
+  // Relatório
+  const rep = await call("getReport", {}, { useCookie: true });
+  assert.equal(rep.data.pendingCount, 0);
+  assert.equal(rep.data.answeredCount, 1);
+  assert.equal(rep.data.dismissedCount, 1);
+  ok("(d5) relatório coerente: 0 pendentes, 1 respondida, 1 descartada");
+
+  // Sair
+  const out = await fetch(`${base}/api/auth/exit-master`, { method: "POST", headers: { "content-type": "application/json", cookie }, body: "{}" });
+  assert.equal(out.status, 200);
+  cookie = (out.headers.get("set-cookie") ?? "").split(";")[0]!;
+  const access2 = await call("checkModerationAccess", {}, { useCookie: true });
+  assert.deepEqual(access2.data, { isOwner: false });
+  ok("(d6) sair da área do Mestre encerra o acesso");
+}
+
+// ------------------------------------------ (e) canal da Iris: ADMIN_API_KEY
+{
+  const fila = await call("listPending", {}, { adminKey: "chave-admin-de-teste" });
+  assert.equal(fila.status, 200, "Iris lê a fila com a chave");
+  const q3 = await call("submitQuestion", { studentName: "Aluna da Iris", studentRa: "RA-IRIS-1", body: "Dúvida para a Iris publicar." });
+  const pub = await call("publishAnswer", { id: q3.data.id, answer: "Publicada pela Iris, a pedido do Mestre." }, { adminKey: "chave-admin-de-teste" });
+  assert.equal(pub.status, 200);
+  const rep = await call("getReport", {}, { adminKey: "chave-admin-de-teste" });
+  assert.equal(rep.data.answeredCount, 2);
+  const sem = await call("getReport", {});
+  assert.equal(sem.status, 403, "sem a chave, o canal da Iris também recusa");
+  ok("(e) ADMIN_API_KEY opera a moderação pelo canal da Iris; sem ela, recusa");
+}
+
+// ------------------------------------------------- trava anti-força-bruta
+{
+  for (let i = 0; i < 5; i++) {
+    const r = await fetch(`${base}/api/auth/enter-master`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ email: "Mestre@Teste.phi", password: `errada-${i}` }),
+    });
+    assert.equal(r.status, 401);
+  }
+  const blocked = await fetch(`${base}/api/auth/enter-master`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ email: "Mestre@Teste.phi", password: "senha-forte-de-teste" }),
+  });
+  assert.equal(blocked.status, 429, "após 5 falhas, até a senha certa espera");
+  ok("(extra) LoginThrottle da arena: 5 falhas → bloqueio temporário (429)");
+}
+
+server.close();
+asPg(`${binDir}/pg_ctl -D ${benchDir} -w stop`);
+console.log(`\nROTEIRO COMPLETO: ${passed} blocos aprovados.`);
+process.exit(0);

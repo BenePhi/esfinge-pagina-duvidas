@@ -1,0 +1,25 @@
+{
+  "name": "esfinge-pagina-de-duvidas",
+  "description": "Esfinge — Página de Dúvidas da Psicologia (versão hospedada: Render + Neon)",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=20"
+  },
+  "workspaces": [
+    "client",
+    "server"
+  ],
+  "scripts": {
+    "build": "npm run build --workspace=server && npm run build --workspace=client",
+    "start": "npm run start --workspace=server",
+    "dev": "concurrently \"npm run dev --workspace=server\" \"npm run dev --workspace=client\"",
+    "test": "npm run test --workspace=server"
+  },
+  "devDependencies": {
+    "concurrently": "^9.1.2",
+    "typescript": "^5.7.3",
+    "drizzle-orm": "^0.45.2"
+  }
+}
