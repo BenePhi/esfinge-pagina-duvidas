@@ -431,6 +431,21 @@ export function App() {
             Página {pageIndex + 1} de {STUDENT_PAGES.length}
           </p>
         )}
+        {/* RODAPÉ DA CASA — o batismo oficial (15/12/2026): o nome da
+            página e o selo da versão, discretos, em todas as páginas. */}
+        <footer className="mt-10 border-t border-[var(--border)] pt-5 pb-2 text-center">
+          <p aria-hidden="true" className="font-[family-name:var(--font-display)] text-lg leading-none text-[var(--gold)]">
+            Ψ
+          </p>
+          <p className="mt-2 font-[family-name:var(--font-display)] text-sm font-semibold tracking-wide text-[var(--text)]">
+            ESFINGE <span className="text-[var(--gold)]">Ψ</span> — Quem pergunta, atravessa
+          </p>
+          <p className="mt-2">
+            <span className="inline-block rounded-full border border-[var(--gold)] px-2.5 py-0.5 text-[11px] font-bold tracking-widest text-[var(--gold)]">
+              v1.0.0
+            </span>
+          </p>
+        </footer>
         {/* A Moderação está PRESENTE na página, mas a sua única entrada —
             o botão no índice, acima — só é renderizada quando o visitante
             é o dono (Prof. Bene). Para o aluno não há rastro nenhum dela:
