@@ -1582,8 +1582,10 @@ function SkepsisSection() {
    cabeçalho. Os viajantes que já estão na arena, vindos do endpoint
    público somente-leitura da arena (apelido, cartas vencidas e pontos —
    SÓ apelidos de jogador, nunca nomes reais). Cada viajante é uma barra
-   de progresso de 1 a 32 cartas (a barra É a jornada); os pontos ficam
-   como número secundário. A arena dorme
+   de progresso de 1 a 32 cartas (a barra É a jornada), com um néon
+   contido — halo dourado/violeta no preenchimento, mais forte no líder,
+   e a ponta acesa como uma chama; os pontos ficam como número
+   secundário. A arena dorme
    no plano gratuito: a primeira busca pode demorar, então o bloco mostra
    um aviso discreto enquanto acorda; se a busca falhar, o bloco some em
    silêncio — a página do jogo não depende dele para funcionar. */
@@ -1636,6 +1638,7 @@ function JourneyRanking() {
           const cards = Math.min(32, Math.max(0, entry.cardsWon));
           const pct = (cards / 32) * 100;
           const complete = cards >= 32;
+          const isLeader = index === 0;
           return (
             <li
               key={`${entry.username}-${index}`}
@@ -1647,29 +1650,65 @@ function JourneyRanking() {
                 </span>
                 <span className="min-w-0 flex-1 truncate font-semibold">{entry.username}</span>
                 {complete && (
-                  <span className="shrink-0 text-xs font-bold text-[var(--gold)]">✦ jornada completa</span>
+                  <span
+                    className="shrink-0 text-xs font-bold text-[var(--gold)]"
+                    style={{
+                      textShadow:
+                        "0 0 8px color-mix(in srgb, var(--gold) 75%, transparent), 0 0 2px color-mix(in srgb, var(--gold) 60%, transparent)",
+                    }}
+                  >
+                    ✦ jornada completa
+                  </span>
                 )}
                 <span className="shrink-0 text-sm font-semibold">
                   {cards} de 32 cartas
                 </span>
                 <span className="shrink-0 text-xs text-[var(--dim)]">{entry.points} pts</span>
               </div>
+              {/* A barra acende como um néon contido: ao carregar, ela se
+                  preenche até a posição do viajante (classe bar-fill, com
+                  um atraso em cascata por posição); o preenchimento violeta→
+                  dourado ganha um halo luminoso (mais intenso no líder) e a
+                  ponta pulsa como uma chama — a luz no caminho do viajante,
+                  piscando mais visível na barra do líder. A trilha não
+                  corta o conteúdo para o halo respirar. */}
               <div
                 role="progressbar"
                 aria-valuemin={0}
                 aria-valuemax={32}
                 aria-valuenow={cards}
                 aria-label={`${entry.username}: ${cards} de 32 cartas vencidas`}
-                className="mt-2 h-2.5 overflow-hidden rounded-full"
+                className="relative mt-2 h-2.5 rounded-full"
                 style={{ backgroundColor: "var(--border)" }}
               >
                 <div
-                  className="h-full rounded-full"
+                  className="bar-fill relative h-full rounded-full"
                   style={{
                     width: `${pct}%`,
+                    animationDelay: `${Math.min(index, 8) * 80}ms`,
                     background: "linear-gradient(90deg, var(--accent), var(--gold))",
+                    boxShadow: isLeader
+                      ? "0 0 14px 2px color-mix(in srgb, var(--gold) 55%, transparent), 0 0 7px color-mix(in srgb, var(--accent) 50%, transparent)"
+                      : "0 0 8px color-mix(in srgb, var(--gold) 45%, transparent), 0 0 4px color-mix(in srgb, var(--accent) 35%, transparent)",
                   }}
-                />
+                >
+                  {pct > 0 && (
+                    <span
+                      aria-hidden="true"
+                      className={`absolute rounded-full ${isLeader ? "neon-tip-leader" : "neon-tip"}`}
+                      style={{
+                        right: 0,
+                        top: "50%",
+                        width: isLeader ? 12 : 10,
+                        height: isLeader ? 12 : 10,
+                        transform: "translate(50%, -50%)",
+                        background:
+                          "radial-gradient(circle, #fffbef 0%, var(--gold) 45%, transparent 72%)",
+                        boxShadow: `0 0 ${isLeader ? 14 : 10}px ${isLeader ? 3 : 2}px color-mix(in srgb, var(--gold) 60%, transparent)`,
+                      }}
+                    />
+                  )}
+                </div>
               </div>
             </li>
           );

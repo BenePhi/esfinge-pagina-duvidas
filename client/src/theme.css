@@ -182,6 +182,36 @@
   .encounter-in, .encounter-portrait, .encounter-caret { animation: none; }
 }
 
+/* Ranking da jornada (Página 5): ao carregar, a barra de cada viajante se
+   preenche até a posição dele (o "to" é a largura inline de cada barra) e
+   a ponta luminosa pulsa em néon — pulso lento e contido; a ponta do
+   líder pulsa mais rápido e mais fundo, para chamar o olhar de quem abre
+   a página. Sem animação para quem pede movimento reduzido: ficam a
+   barra cheia e o brilho parado. */
+@keyframes bar-fill {
+  from { width: 0; }
+}
+.bar-fill {
+  animation: bar-fill 1.15s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+@keyframes neon-tip-pulse {
+  0%, 100% { opacity: 1; filter: brightness(1.15); box-shadow: 0 0 10px 2px color-mix(in srgb, var(--gold) 60%, transparent); }
+  50% { opacity: 0.55; filter: brightness(0.85); box-shadow: 0 0 4px 1px color-mix(in srgb, var(--gold) 32%, transparent); }
+}
+.neon-tip {
+  animation: neon-tip-pulse 2.8s ease-in-out infinite;
+}
+@keyframes neon-tip-pulse-leader {
+  0%, 100% { opacity: 1; filter: brightness(1.35); box-shadow: 0 0 16px 4px color-mix(in srgb, var(--gold) 70%, transparent); }
+  50% { opacity: 0.4; filter: brightness(0.8); box-shadow: 0 0 5px 1px color-mix(in srgb, var(--gold) 30%, transparent); }
+}
+.neon-tip-leader {
+  animation: neon-tip-pulse-leader 1.9s ease-in-out infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .bar-fill, .neon-tip, .neon-tip-leader { animation: none; }
+}
+
 /* Índice de páginas no celular: uma linha só, com rolagem horizontal
    discreta (sem barra de rolagem visível). */
 .no-scrollbar {
