@@ -7,6 +7,38 @@ import profBene from "./assets/prof-bene.jpg";
 import mestreFreud from "./assets/mestre-freud.webp";
 import mestreJung from "./assets/mestre-jung.webp";
 import mestreLacan from "./assets/mestre-lacan.webp";
+import capa01 from "./assets/capas/capa-01.webp";
+import capa02 from "./assets/capas/capa-02.webp";
+import capa03 from "./assets/capas/capa-03.webp";
+import capa04 from "./assets/capas/capa-04.webp";
+import capa05 from "./assets/capas/capa-05.webp";
+import capa06 from "./assets/capas/capa-06.webp";
+import capa07 from "./assets/capas/capa-07.webp";
+import capa08 from "./assets/capas/capa-08.webp";
+import capa09 from "./assets/capas/capa-09.webp";
+import capa10 from "./assets/capas/capa-10.webp";
+import capa11 from "./assets/capas/capa-11.webp";
+import capa12 from "./assets/capas/capa-12.webp";
+import capa13 from "./assets/capas/capa-13.webp";
+import capa14 from "./assets/capas/capa-14.webp";
+import capa15 from "./assets/capas/capa-15.webp";
+import capa16 from "./assets/capas/capa-16.webp";
+import capa17 from "./assets/capas/capa-17.webp";
+import capa18 from "./assets/capas/capa-18.webp";
+import capa19 from "./assets/capas/capa-19.webp";
+import capa20 from "./assets/capas/capa-20.webp";
+import capa21 from "./assets/capas/capa-21.webp";
+import capa22 from "./assets/capas/capa-22.webp";
+import capa23 from "./assets/capas/capa-23.webp";
+import capa24 from "./assets/capas/capa-24.webp";
+import capa25 from "./assets/capas/capa-25.webp";
+import capa26 from "./assets/capas/capa-26.webp";
+import capa27 from "./assets/capas/capa-27.webp";
+import capa28 from "./assets/capas/capa-28.webp";
+import capa29 from "./assets/capas/capa-29.webp";
+import capa30 from "./assets/capas/capa-30.webp";
+import capa31 from "./assets/capas/capa-31.webp";
+import capa32 from "./assets/capas/capa-32.webp";
 
 setFailureNoticeText((_error, message) => `Algo não deu certo: ${message}. Tente de novo.`);
 
@@ -493,7 +525,7 @@ export function App() {
           </p>
           <p className="mt-2">
             <span className="inline-block rounded-full border border-[var(--gold)] px-2.5 py-0.5 text-[11px] font-bold tracking-widest text-[var(--gold)]">
-              v1.0.0
+              v1.1.0
             </span>
           </p>
         </footer>
@@ -1679,6 +1711,99 @@ const SKEPSIS_TIPS = [
   },
 ] as const;
 
+/* Vitrine das 32 capas (serviço de sexta, 18/12/2026 — v1.1.0): a trilha
+   completa dos infográficos, em sequência 01→32, SELADA. As imagens já
+   nascem veladas (o desfoque está gravado no arquivo, não é filtro de
+   tela): são promessa, não destrave — quem vence a carta na arena é que
+   revela a capa e baixa o PDF. O destrave pessoal, capa a capa com o
+   progresso do aluno, só existe dentro da arena; aqui a Esfinge apenas
+   mostra o caminho inteiro, para dar vontade de atravessar. */
+const CARD_COVERS: { cover: string; title: string }[] = [
+  { cover: capa01, title: "Mito e Filosofia" },
+  { cover: capa02, title: "Pré-Socráticos" },
+  { cover: capa03, title: "Sócrates" },
+  { cover: capa04, title: "Platão" },
+  { cover: capa05, title: "Aristóteles" },
+  { cover: capa06, title: "Filosofia Helenística" },
+  { cover: capa07, title: "Filosofia em Roma" },
+  { cover: capa08, title: "Patrística" },
+  { cover: capa09, title: "Fé e Razão" },
+  { cover: capa10, title: "Filosofia Árabe e Judaica" },
+  { cover: capa11, title: "Escolástica" },
+  { cover: capa12, title: "Renascimento" },
+  { cover: capa13, title: "Racionalismo" },
+  { cover: capa14, title: "Empirismo" },
+  { cover: capa15, title: "Iluminismo" },
+  { cover: capa16, title: "Rousseau" },
+  { cover: capa17, title: "Kant" },
+  { cover: capa18, title: "Hegel" },
+  { cover: capa19, title: "Schopenhauer" },
+  { cover: capa20, title: "Marx" },
+  { cover: capa21, title: "Positivismo" },
+  { cover: capa22, title: "Nietzsche" },
+  { cover: capa23, title: "Freud" },
+  { cover: capa24, title: "Fenomenologia" },
+  { cover: capa25, title: "Heidegger" },
+  { cover: capa26, title: "Existencialismo" },
+  { cover: capa27, title: "Beauvoir" },
+  { cover: capa28, title: "Filosofia Analítica" },
+  { cover: capa29, title: "Escola de Frankfurt" },
+  { cover: capa30, title: "Estruturalismo" },
+  { cover: capa31, title: "Filosofia da Ciência" },
+  { cover: capa32, title: "Filosofia Contemporânea" },
+];
+
+function CoversShowcase() {
+  return (
+    <div className="mt-5 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5 shadow-sm">
+      <h3 className="font-[family-name:var(--font-display)] text-xl font-semibold">🗝️ A trilha das 32 capas</h3>
+      <p className="mt-1.5 text-sm leading-relaxed text-[var(--dim)]">
+        Ao fim da jornada, 32 capas te esperam — uma para cada carta do SKEPSIS. Aqui elas dormem{" "}
+        <strong className="text-[var(--text)]">seladas</strong>, como promessa: vença a carta na arena e a capa se
+        revela — <strong className="text-[var(--text)]">o infográfico em PDF é seu</strong>, para baixar e guardar.
+        E quem completa as 32 ainda recebe, das mãos do Mestre, a <strong className="text-[var(--text)]">Carta Secreta</strong>.
+      </p>
+      <ol className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
+        {CARD_COVERS.map((card, index) => {
+          const num = String(index + 1).padStart(2, "0");
+          return (
+            <li key={num} className="group">
+              <div className="relative overflow-hidden rounded-xl border border-[var(--border)] shadow-sm">
+                <img
+                  src={card.cover}
+                  alt={`Capa selada da Carta ${num} — ${card.title}`}
+                  loading="lazy"
+                  className="block aspect-[3/4] w-full object-cover"
+                />
+                <span
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/45 via-transparent to-black/10"
+                />
+                <span className="absolute left-2 top-2 rounded-full bg-black/55 px-2 py-0.5 text-[11px] font-black tracking-widest text-[var(--gold)]">
+                  {num} <span className="font-semibold text-white/70">/ 32</span>
+                </span>
+                <span
+                  aria-hidden="true"
+                  className="absolute bottom-2 right-2 flex h-7 w-7 items-center justify-center rounded-full bg-black/55 text-[13px]"
+                >
+                  🔒
+                </span>
+              </div>
+              <p className="mt-1.5 text-center text-[13px] font-semibold leading-snug">
+                Carta {num} · {card.title}
+              </p>
+            </li>
+          );
+        })}
+      </ol>
+      <p className="mt-4 rounded-xl bg-[var(--surface-alt)] px-4 py-3 text-sm leading-relaxed">
+        O destrave é pessoal e acontece <strong>só dentro da arena</strong>, carta a carta, no ritmo da sua
+        jornada — aqui a Esfinge guarda a trilha inteira à vista, para ninguém esquecer aonde a estrada leva. Ψ
+      </p>
+    </div>
+  );
+}
+
 function SkepsisSection() {
   return (
     <section aria-label="SKEPSIS — regras, dúvidas e macetes" className="mt-4">
@@ -1707,6 +1832,10 @@ function SkepsisSection() {
       {/* Ranking da jornada: abre a página, logo depois do cabeçalho —
           é a corrida que o viajante vê antes de ler as regras. */}
       <JourneyRanking />
+
+      {/* Vitrine das 32 capas seladas (v1.1.0): a trilha-promessa,
+          logo depois do ranking e antes das regras. */}
+      <CoversShowcase />
 
       {/* Bloco 1 — Regras */}
       <div className="mt-5 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5 shadow-sm">

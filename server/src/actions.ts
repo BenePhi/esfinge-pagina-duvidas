@@ -485,6 +485,40 @@ export const Actions = {
     },
   }),
 
+  editAnsweredQuestion: defineAction({
+    description:
+      "Edits the text (question body and/or published answer) of an ALREADY answered question on the public board — professor only. Used to correct wording or remove backstage notes from published texts. Never deletes the record and never changes who asked, when, or its status.",
+    request: z.object({
+      id: z.number().int().positive(),
+      body: z.string().trim().min(3).max(1200).optional(),
+      answer: z.string().trim().min(1).max(4000).optional(),
+    }),
+    response: z.object({ ok: z.literal(true) }),
+    async handler(ctx, args): Promise<{ ok: true }> {
+      requireProfessor(ctx);
+      if (args.body === undefined && args.answer === undefined) {
+        throw new Error("Nada para editar: envie o novo texto da pergunta e/ou da resposta.");
+      }
+      const db = ctx.db;
+      const [row] = await db
+        .select()
+        .from(schema.questions)
+        .where(eq(schema.questions.id, args.id))
+        .limit(1);
+      if (!row) {
+        throw new Error("Pergunta não encontrada.");
+      }
+      if (row.status !== "answered") {
+        throw new Error("Só é possível editar perguntas já publicadas no Mural.");
+      }
+      const patch: { body?: string; answer?: string } = {};
+      if (args.body !== undefined) patch.body = args.body;
+      if (args.answer !== undefined) patch.answer = args.answer;
+      await db.update(schema.questions).set(patch).where(eq(schema.questions.id, args.id));
+      return { ok: true };
+    },
+  }),
+
   dismissQuestion: defineAction({
     description:
       "Removes a pending question from the moderation queue without publishing it (duplicate, off-topic or already resolved in class).",
